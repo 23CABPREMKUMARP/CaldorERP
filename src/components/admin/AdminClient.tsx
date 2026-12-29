@@ -15,6 +15,8 @@ import {
   Power,
   X,
   History,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { RoleType } from "@prisma/client";
@@ -28,7 +30,7 @@ import { formatDate } from "@/lib/utils";
 interface AdminUser {
   id: string;
   fullName: string;
-  email: string;
+  phone: string | null;
   employeeId: string | null;
   designation: string | null;
   approvalStatus: string;
@@ -139,7 +141,7 @@ export function AdminClient() {
 
   const toggleActive = async (u: AdminUser) => {
     const actionLabel = u.isActive ? "disable" : "activate";
-    if (!window.confirm(`Are you sure you want to ${actionLabel} ${u.fullName} (${u.email})?`)) {
+    if (!window.confirm(`Are you sure you want to ${actionLabel} ${u.fullName}?`)) {
       return;
     }
     const res = await fetch("/api/admin", {
@@ -153,6 +155,21 @@ export function AdminClient() {
       return;
     }
     toast.success(`${u.fullName} is now ${!u.isActive ? "Active" : "Suspended"}`);
+    load();
+  };
+
+  const rejectPending = async (u: AdminUser) => {
+    if (!window.confirm(`Reject registration for ${u.fullName}?`)) return;
+    const res = await fetch("/api/admin", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: u.id, approvalStatus: "REJECTED", isActive: false }),
+    });
+    if (!res.ok) {
+      toast.error("Failed to reject");
+      return;
+    }
+    toast.success(`${u.fullName} rejected`);
     load();
   };
 
@@ -182,6 +199,8 @@ export function AdminClient() {
     if (u.approvalStatus === "PENDING" || u.role.name === "EMPLOYEE") return "PENDING";
     return "ACTIVE";
   };
+
+  const pendingEmployees = users.filter((u) => getEmployeeStatus(u) === "PENDING");
 
   return (
     <div className="space-y-6">
@@ -271,6 +290,45 @@ export function AdminClient() {
         ))}
       </div>
 
+      {/* Pending Employee Approvals */}
+      {pendingEmployees.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/40 dark:border-amber-900 dark:bg-amber-950/20">
+          <CardHeader>
+            <CardTitle className="text-amber-900 dark:text-amber-200">
+              Pending Employee Accounts ({pendingEmployees.length})
+            </CardTitle>
+            <CardDescription>
+              Review employee details and click Accept to assign their department and role.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {pendingEmployees.map((u) => (
+              <div
+                key={u.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white p-3 dark:border-amber-900 dark:bg-slate-900"
+              >
+                <div className="space-y-0.5">
+                  <p className="text-sm font-semibold text-[#111827] dark:text-white">
+                    {u.fullName} <span className="font-mono text-xs text-[#64748B]">({u.employeeId || "—"})</span>
+                  </p>
+                  <p className="text-xs text-[#64748B]">
+                    Designation: {u.designation || "—"} · Phone: {u.phone || "—"} · Registered: {formatDate(u.createdAt)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" onClick={() => openAssignModal(u)}>
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Accept & Assign Role
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => rejectPending(u)}>
+                    <XCircle className="h-3.5 w-3.5" /> Reject
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Employee Management Table */}
       <Card>
         <CardHeader>
@@ -283,7 +341,8 @@ export function AdminClient() {
               <TableRow>
                 <TableHead>Employee ID</TableHead>
                 <TableHead>Employee Name</TableHead>
-                <TableHead>Email</TableHead>
+                <TableHead>Phone</TableHead>
+                <TableHead>Designation</TableHead>
                 <TableHead>Department</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>Status</TableHead>
@@ -298,7 +357,8 @@ export function AdminClient() {
                   <TableRow key={u.id}>
                     <TableCell className="font-mono text-xs">{u.employeeId || "—"}</TableCell>
                     <TableCell className="font-medium">{u.fullName}</TableCell>
-                    <TableCell className="text-xs text-[#64748B]">{u.email}</TableCell>
+                    <TableCell className="text-xs text-[#64748B]">{u.phone || "—"}</TableCell>
+                    <TableCell className="text-xs text-[#64748B]">{u.designation || "—"}</TableCell>
                     <TableCell className="text-xs">{u.department?.name || "Unassigned"}</TableCell>
                     <TableCell>
                       <Badge variant="outline">{u.role.displayName}</Badge>
@@ -314,8 +374,9 @@ export function AdminClient() {
                         <Button size="sm" variant="ghost" onClick={() => setViewTarget(u)} title="View Details">
                           <Eye className="h-3.5 w-3.5" />
                         </Button>
-                        <Button size="sm" variant="outline" onClick={() => openAssignModal(u)}>
-                          <Edit3 className="h-3.5 w-3.5" /> Assign Role
+                        <Button size="sm" variant={status === "PENDING" ? "default" : "outline"} onClick={() => openAssignModal(u)}>
+                          {status === "PENDING" ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Edit3 className="h-3.5 w-3.5" />}
+                          {status === "PENDING" ? "Accept" : "Assign Role"}
                         </Button>
                         <Button
                           size="sm"
@@ -430,7 +491,8 @@ export function AdminClient() {
             <div className="space-y-2 text-sm">
               <p><strong>Employee ID:</strong> {viewTarget.employeeId || "—"}</p>
               <p><strong>Name:</strong> {viewTarget.fullName}</p>
-              <p><strong>Email:</strong> {viewTarget.email}</p>
+              <p><strong>Phone:</strong> {viewTarget.phone || "—"}</p>
+              <p><strong>Designation:</strong> {viewTarget.designation || "—"}</p>
               <p><strong>Department:</strong> {viewTarget.department?.name || "Unassigned"}</p>
               <p><strong>Role:</strong> {viewTarget.role.displayName}</p>
               <p><strong>Status:</strong> {getEmployeeStatus(viewTarget)}</p>
