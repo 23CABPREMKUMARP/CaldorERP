@@ -1,20 +1,7 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
-import { ClerkProvider } from "@clerk/nextjs";
-import {
-  enUS,
-  enGB,
-  hiIN,
-  taIN,
-  teIN,
-  bnIN,
-  frFR,
-  deDE,
-  esES,
-  jaJP,
-  zhCN,
-} from "@clerk/localizations";
+import React, { createContext, useContext, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Globe } from "lucide-react";
 
 export type SupportedLocale =
@@ -44,20 +31,6 @@ export const LANGUAGE_OPTIONS: { code: SupportedLocale; label: string }[] = [
   { code: "zhCN", label: "中文 (Chinese)" },
 ];
 
-const CLERK_LOCALIZATIONS = {
-  enUS,
-  enGB,
-  hiIN,
-  taIN,
-  teIN,
-  bnIN,
-  frFR,
-  deDE,
-  esES,
-  jaJP,
-  zhCN,
-} as const;
-
 interface LanguageContextValue {
   locale: SupportedLocale;
   setLocale: (locale: SupportedLocale) => void;
@@ -73,42 +46,29 @@ export function useLanguage() {
 }
 
 export function LanguageProvider({
-  clerkEnabled,
+  initialLocale = "enUS",
   children,
 }: {
-  clerkEnabled: boolean;
+  initialLocale?: SupportedLocale;
   children: React.ReactNode;
 }) {
-  const [locale, setLocaleState] = useState<SupportedLocale>("enUS");
-
-  useEffect(() => {
-    const saved = localStorage.getItem("caldor_clerk_locale") as SupportedLocale | null;
-    if (saved && saved in CLERK_LOCALIZATIONS) {
-      setLocaleState(saved);
-    }
-  }, []);
+  const router = useRouter();
+  const [locale, setLocaleState] = useState<SupportedLocale>(initialLocale);
 
   const setLocale = (next: SupportedLocale) => {
     setLocaleState(next);
-    localStorage.setItem("caldor_clerk_locale", next);
-    document.cookie = `caldor_clerk_locale=${next}; path=/; max-age=31536000; samesite=lax`;
+    if (typeof window !== "undefined") {
+      localStorage.setItem("caldor_clerk_locale", next);
+      document.cookie = `caldor_clerk_locale=${next}; path=/; max-age=31536000; samesite=lax`;
+    }
+    router.refresh();
   };
 
-  const inner = (
+  return (
     <LanguageContext.Provider value={{ locale, setLocale }}>
       {children}
     </LanguageContext.Provider>
   );
-
-  if (clerkEnabled) {
-    return (
-      <ClerkProvider localization={CLERK_LOCALIZATIONS[locale]}>
-        {inner}
-      </ClerkProvider>
-    );
-  }
-
-  return inner;
 }
 
 export function LanguageSelector({ className = "" }: { className?: string }) {
