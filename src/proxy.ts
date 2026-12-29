@@ -1,11 +1,28 @@
 import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
+import type { NextFetchEvent, NextRequest } from "next/server";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
 const isClerkReady = () => {
   const pk = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
   const sk = process.env.CLERK_SECRET_KEY;
   return Boolean(pk && sk && !pk.includes("your_clerk") && !sk.includes("your_clerk"));
 };
+
+const isPublicClerkRoute = createRouteMatcher([
+  "/sign-in(.*)",
+  "/sign-up(.*)",
+  "/pending-approval(.*)",
+  "/api/auth/register(.*)",
+  "/api/webhooks/clerk(.*)",
+  "/api/cron/(.*)",
+  "/api/docs(.*)",
+]);
+
+const clerkHandler = clerkMiddleware(async (auth, req) => {
+  if (!isPublicClerkRoute(req)) {
+    await auth.protect();
+  }
+});
 
 const PUBLIC_PATHS = [
   "/sign-in",
@@ -18,26 +35,9 @@ const PUBLIC_PATHS = [
   "/api/docs",
 ];
 
-export async function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (isClerkReady()) {
-    const { clerkMiddleware, createRouteMatcher } = await import("@clerk/nextjs/server");
-    const isPublicRoute = createRouteMatcher([
-      "/sign-in(.*)",
-      "/sign-up(.*)",
-      "/pending-approval(.*)",
-      "/api/auth/register(.*)",
-      "/api/webhooks/clerk(.*)",
-      "/api/cron/(.*)",
-      "/api/docs(.*)",
-    ]);
-
-    const handler = clerkMiddleware(async (auth, req) => {
-      if (!isPublicRoute(req)) {
-        await auth.protect();
-      }
-    });
-
-    return handler(request, {} as never);
+    return clerkHandler(request, event);
   }
 
   const { pathname } = request.nextUrl;
