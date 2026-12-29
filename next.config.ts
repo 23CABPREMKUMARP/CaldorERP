@@ -1,9 +1,15 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  serverExternalPackages: ["tesseract.js"],
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "**.element14.com" },
+      { protocol: "https", hostname: "**.farnell.com" },
+      { protocol: "https", hostname: "**.newark.com" },
+      { protocol: "https", hostname: "**.vercel-storage.com" },
+    ],
+  },
   turbopack: {
     rules: {
       "*.css": {

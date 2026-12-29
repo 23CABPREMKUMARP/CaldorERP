@@ -1,0 +1,1588 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum RoleType {
+  SUPER_ADMIN
+  ADMIN
+  EMPLOYEE
+  RD_EMPLOYEE
+  RD_MANAGER
+  STORE_MANAGER
+  STORE_EMPLOYEE
+  INVENTORY_MANAGER
+  PURCHASE_MANAGER
+  PURCHASE_EMPLOYEE
+  SALES_MANAGER
+  SALES_EXECUTIVE
+  SALES_EMPLOYEE
+  PRODUCTION_EMPLOYEE
+  DELIVERY_EMPLOYEE
+  ACCOUNTS_MANAGER
+  FINANCE_EXECUTIVE
+  FINANCE_EMPLOYEE
+  ACCOUNTS_FINANCE
+  VENDOR
+  MANAGEMENT_VIEWER
+  VIEWER
+}
+
+enum UserApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CustomerStatus {
+  ACTIVE
+  INACTIVE
+  PROSPECT
+  BLOCKED
+}
+
+enum SalesQuotationStatus {
+  DRAFT
+  PENDING_APPROVAL
+  SENT
+  VIEWED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CONVERTED_TO_SO
+}
+
+enum SalesOrderStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  CONFIRMED
+  PROCESSING
+  READY_FOR_DISPATCH
+  PARTIALLY_DISPATCHED
+  DISPATCHED
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+enum SalesPaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum SalesPaymentMethod {
+  NEFT
+  RTGS
+  IMPS
+  UPI
+  CHEQUE
+  CARD
+  CASH
+}
+
+enum VendorStatus {
+  PENDING_APPROVAL
+  APPROVED
+  SUSPENDED
+  REJECTED
+}
+
+enum ItemComplianceStatus {
+  COMPLIANT
+  PENDING_VERIFICATION
+  NON_CONFORMING
+  QUARANTINED
+}
+
+enum InventoryTxType {
+  STOCK_INWARD
+  STOCK_OUTWARD
+  MATERIAL_ISSUE
+  MATERIAL_RETURN
+  STOCK_ADJUSTMENT
+  STOCK_TRANSFER_IN
+  STOCK_TRANSFER_OUT
+  STOCK_RESERVATION
+  STOCK_RELEASE
+  GRN_RECEIPT
+  PHYSICAL_VERIFICATION
+}
+
+enum BomStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  ARCHIVED
+}
+
+enum MaterialRequestStatus {
+  DRAFT
+  SUBMITTED
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  PENDING_MATERIAL_AVAILABILITY
+  PARTIALLY_AVAILABLE
+  READY_FOR_ISSUE
+  ISSUED
+  COMPLETED
+  CANCELLED
+}
+
+enum PriorityLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum PrStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CONVERTED_TO_PO
+  CANCELLED
+}
+
+enum PoStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SENT_TO_VENDOR
+  ACKNOWLEDGED
+  PROCESSING
+  PARTIALLY_DISPATCHED
+  DISPATCHED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  COMPLETED
+  CANCELLED
+}
+
+enum GrnStatus {
+  DRAFT
+  INSPECTING
+  COMPLETED
+  PARTIAL_REJECTED
+}
+
+enum InvoiceStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  VERIFIED
+  APPROVED_FOR_PAYMENT
+  PAID
+  DISPUTED
+  REJECTED
+}
+
+enum QuotationStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  SHORTLISTED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum NotificationSeverity {
+  INFO
+  WARNING
+  CRITICAL
+  SUCCESS
+}
+
+enum OcrDocType {
+  PURCHASE_ORDER
+  VENDOR_QUOTATION
+  DELIVERY_NOTE
+  INVOICE
+  BOM_DOCUMENT
+  UNKNOWN
+}
+
+enum OcrJobStatus {
+  PENDING
+  PROCESSING
+  NEEDS_REVIEW
+  CONFIRMED
+  FAILED
+}
+
+// ============================================================================
+// ORGANIZATION, USERS & RBAC
+// ============================================================================
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  code      String   @unique
+  gstin     String?
+  address   String?
+  currency  String   @default("INR")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  departments          Department[]
+  users                User[]
+  warehouses           Warehouse[]
+  vendors              Vendor[]
+  items                Item[]
+  boms                 Bom[]
+  materialRequests     MaterialRequest[]
+  purchaseRequisitions PurchaseRequisition[]
+  purchaseOrders       PurchaseOrder[]
+  approvalWorkflows    ApprovalWorkflow[]
+  customers            Customer[]
+  salesExecutives      SalesExecutive[]
+  salesQuotations      SalesQuotation[]
+  salesOrders          SalesOrder[]
+  salesInvoices        SalesInvoice[]
+
+  @@map("organizations")
+}
+
+model Department {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  code           String
+  description    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  users                User[]
+  materialRequests     MaterialRequest[]
+  purchaseRequisitions PurchaseRequisition[]
+  approvalWorkflows    ApprovalWorkflow[]
+
+  @@unique([organizationId, code])
+  @@map("departments")
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        RoleType @unique
+  displayName String
+  description String?
+  createdAt   DateTime @default(now())
+
+  permissions RolePermission[]
+  users       User[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  module      String
+  description String?
+  createdAt   DateTime @default(now())
+
+  roles RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id             String             @id @default(cuid())
+  clerkUserId    String             @unique
+  organizationId String
+  departmentId   String?
+  roleId         String
+  vendorId       String?
+  email          String             @unique
+  fullName       String
+  phone          String?
+  employeeId     String?
+  designation    String?
+  approvalStatus UserApprovalStatus @default(APPROVED)
+  lastLoginAt    DateTime?
+  isActive       Boolean            @default(true)
+  deletedAt      DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  department   Department?  @relation(fields: [departmentId], references: [id])
+  role         Role         @relation(fields: [roleId], references: [id])
+  vendor       Vendor?      @relation(fields: [vendorId], references: [id])
+
+  materialRequests      MaterialRequest[]       @relation("RequestedBy")
+  approvedRequests      MaterialRequest[]       @relation("ApprovedBy")
+  materialIssues        MaterialIssue[]
+  purchaseRequisitions  PurchaseRequisition[]
+  purchaseOrders        PurchaseOrder[]
+  grns                  Grn[]
+  inventoryTransactions InventoryTransaction[]
+  notifications         Notification[]
+  notificationPrefs     NotificationPreference?
+  documents             Document[]
+  auditLogs             AuditLog[]
+  ocrJobs               OcrJob[]
+  salesExecutive        SalesExecutive?
+  salesActivities       SalesActivity[]
+
+  @@index([organizationId])
+  @@index([roleId])
+  @@map("users")
+}
+
+// ============================================================================
+// VENDORS & VENDOR PORTAL
+// ============================================================================
+
+model Vendor {
+  id                String       @id @default(cuid())
+  organizationId    String
+  code              String       @unique
+  companyName       String
+  gstin             String?
+  pan               String?
+  contactPerson     String
+  email             String
+  phone             String
+  registeredAddress String
+  bankName          String?
+  bankAccountNumber String?
+  bankIfsc          String?
+  productCategories String[]     @default([])
+  status            VendorStatus @default(PENDING_APPROVAL)
+  rating            Float        @default(4.5)
+  onTimeRate        Float        @default(95.0)
+  notes             String?
+  deletedAt         DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  organization         Organization          @relation(fields: [organizationId], references: [id])
+  users                User[]
+  documents            VendorDocument[]
+  preferredItems       Item[]                @relation("PreferredVendor")
+  bomItems             BomItem[]
+  purchaseRequisitions PurchaseRequisition[]
+  purchaseOrders       PurchaseOrder[]
+  deliveryNotes        DeliveryNote[]
+  invoices             Invoice[]
+  quotations           Quotation[]
+
+  @@index([organizationId, status])
+  @@map("vendors")
+}
+
+model VendorDocument {
+  id         String   @id @default(cuid())
+  vendorId   String
+  docType    String
+  fileName   String
+  fileUrl    String
+  verified   Boolean  @default(false)
+  uploadedAt DateTime @default(now())
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@map("vendor_documents")
+}
+
+// ============================================================================
+// ITEM MASTER, CATEGORIES, MANUFACTURERS & WAREHOUSES
+// ============================================================================
+
+model ItemCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  code        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+
+  items Item[]
+
+  @@map("item_categories")
+}
+
+model Manufacturer {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  website   String?
+  country   String?
+  createdAt DateTime @default(now())
+
+  items Item[]
+
+  @@map("manufacturers")
+}
+
+model Item {
+  id                String               @id @default(cuid())
+  organizationId    String
+  categoryId        String
+  manufacturerId    String?
+  preferredVendorId String?
+  itemCode          String               @unique
+  partNumber        String
+  mpn               String
+  supplierPartNum   String?
+  name              String
+  description       String?
+  unit              String               @default("Nos")
+  minStock          Float                @default(10)
+  maxStock          Float                @default(500)
+  reorderLevel      Float                @default(20)
+  standardPrice     Float                @default(0)
+  averageCost       Float                @default(0)
+  lastPurchaseDate  DateTime?
+  rohsCompliant     Boolean              @default(true)
+  reachCompliant    Boolean              @default(true)
+  complianceStatus  ItemComplianceStatus @default(COMPLIANT)
+  batchTracked      Boolean              @default(false)
+  serialTracked     Boolean              @default(false)
+  datasheetUrl      String?
+  element14Sku      String?
+  element14Url      String?
+  qrCodeData        String?
+  isActive          Boolean              @default(true)
+  deletedAt         DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  organization    Organization  @relation(fields: [organizationId], references: [id])
+  category        ItemCategory  @relation(fields: [categoryId], references: [id])
+  manufacturer    Manufacturer? @relation(fields: [manufacturerId], references: [id])
+  preferredVendor Vendor?       @relation("PreferredVendor", fields: [preferredVendorId], references: [id])
+
+  inventories              Inventory[]
+  inventoryTransactions    InventoryTransaction[]
+  stockReservations        StockReservation[]
+  bomItems                 BomItem[]
+  materialRequestItems     MaterialRequestItem[]
+  materialIssueItems       MaterialIssueItem[]
+  purchaseRequisitionItems PurchaseRequisitionItem[]
+  purchaseOrderItems       PurchaseOrderItem[]
+  deliveryNoteItems        DeliveryNoteItem[]
+  grnItems                 GrnItem[]
+  quotationItems           QuotationItem[]
+  salesQuotationItems      SalesQuotationItem[]
+  salesOrderItems          SalesOrderItem[]
+  salesDeliveryItems       SalesDeliveryItem[]
+  salesInvoiceItems        SalesInvoiceItem[]
+
+  @@index([organizationId])
+  @@index([mpn])
+  @@index([partNumber])
+  @@map("items")
+}
+
+model Warehouse {
+  id             String   @id @default(cuid())
+  organizationId String
+  code           String   @unique
+  name           String
+  address        String?
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id])
+  locations    WarehouseLocation[]
+  inventories  Inventory[]
+
+  @@map("warehouses")
+}
+
+model WarehouseLocation {
+  id          String  @id @default(cuid())
+  warehouseId String
+  rack        String
+  shelf       String
+  bin         String
+  zone        String?
+  description String?
+
+  warehouse   Warehouse   @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  inventories Inventory[]
+
+  @@unique([warehouseId, rack, shelf, bin])
+  @@map("warehouse_locations")
+}
+
+// ============================================================================
+// INVENTORY & TRANSACTION LEDGER
+// ============================================================================
+
+model Inventory {
+  id                String    @id @default(cuid())
+  itemId            String
+  warehouseId       String
+  locationId        String?
+  availableQty      Float     @default(0)
+  reservedQty       Float     @default(0)
+  quarantinedQty    Float     @default(0)
+  batchNumber       String    @default("DEFAULT")
+  serialNumber      String?
+  dateCode          String?
+  expiryDate        DateTime?
+  lastStockAlertAt  DateTime?
+  updatedAt         DateTime  @updatedAt
+
+  item      Item               @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  warehouse Warehouse          @relation(fields: [warehouseId], references: [id])
+  location  WarehouseLocation? @relation(fields: [locationId], references: [id])
+
+  @@unique([itemId, warehouseId, batchNumber])
+  @@index([itemId])
+  @@index([warehouseId])
+  @@map("inventory")
+}
+
+model InventoryTransaction {
+  id            String          @id @default(cuid())
+  itemId        String
+  warehouseId   String
+  userId        String
+  txType        InventoryTxType
+  quantity      Float
+  balanceBefore Float
+  balanceAfter  Float
+  unitCost      Float           @default(0)
+  batchNumber   String?
+  serialNumber  String?
+  referenceType String?
+  referenceId   String?
+  remarks       String?
+  createdAt     DateTime        @default(now())
+
+  item Item @relation(fields: [itemId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([itemId, createdAt])
+  @@index([referenceType, referenceId])
+  @@map("inventory_transactions")
+}
+
+model StockReservation {
+  id                String   @id @default(cuid())
+  itemId            String
+  warehouseId       String
+  materialRequestId String?
+  quantity          Float
+  status            String   @default("ACTIVE")
+  expiresAt         DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  item            Item             @relation(fields: [itemId], references: [id])
+  materialRequest MaterialRequest? @relation(fields: [materialRequestId], references: [id])
+
+  @@index([itemId, status])
+  @@map("stock_reservations")
+}
+
+// ============================================================================
+// BILL OF MATERIALS (BOM)
+// ============================================================================
+
+model Bom {
+  id             String    @id @default(cuid())
+  organizationId String
+  bomNumber      String    @unique
+  productName    String
+  projectCode    String?
+  description    String?
+  activeRevision String    @default("Rev A")
+  status         BomStatus @default(DRAFT)
+  totalEstCost   Float     @default(0)
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization     Organization      @relation(fields: [organizationId], references: [id])
+  revisions        BomRevision[]
+  materialRequests MaterialRequest[]
+
+  @@index([organizationId, status])
+  @@map("boms")
+}
+
+model BomRevision {
+  id            String    @id @default(cuid())
+  bomId         String
+  revisionCode  String
+  changeSummary String?
+  status        BomStatus @default(DRAFT)
+  approvedById  String?
+  approvedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  bom   Bom       @relation(fields: [bomId], references: [id], onDelete: Cascade)
+  items BomItem[]
+
+  @@unique([bomId, revisionCode])
+  @@map("bom_revisions")
+}
+
+model BomItem {
+  id                  String  @id @default(cuid())
+  bomRevisionId       String
+  itemId              String?
+  preferredVendorId   String?
+  partNumber          String
+  mpn                 String
+  supplierPartNum     String?
+  manufacturerName    String?
+  description         String
+  category            String?
+  referenceDesignator String?
+  quantity            Float
+  unit                String  @default("Nos")
+  unitCost            Float   @default(0)
+  totalCost           Float   @default(0)
+  alternativeMpn      String?
+  notes               String?
+
+  bomRevision     BomRevision @relation(fields: [bomRevisionId], references: [id], onDelete: Cascade)
+  item            Item?       @relation(fields: [itemId], references: [id])
+  preferredVendor Vendor?     @relation(fields: [preferredVendorId], references: [id])
+
+  @@map("bom_items")
+}
+
+// ============================================================================
+// R&D MATERIAL REQUESTS & MATERIAL ISSUES
+// ============================================================================
+
+model MaterialRequest {
+  id             String                @id @default(cuid())
+  organizationId String
+  departmentId   String
+  requestedById  String
+  approvedById   String?
+  bomId          String?
+  requestNumber  String                @unique
+  projectName    String
+  purpose        String
+  priority       PriorityLevel         @default(MEDIUM)
+  status         MaterialRequestStatus @default(SUBMITTED)
+  requestedDate  DateTime              @default(now())
+  requiredDate   DateTime
+  approvedAt     DateTime?
+  rejectionNote  String?
+  attachments    String[]              @default([])
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  department   Department   @relation(fields: [departmentId], references: [id])
+  requestedBy  User         @relation("RequestedBy", fields: [requestedById], references: [id])
+  approvedBy   User?        @relation("ApprovedBy", fields: [approvedById], references: [id])
+  bom          Bom?         @relation(fields: [bomId], references: [id])
+
+  items                MaterialRequestItem[]
+  issues               MaterialIssue[]
+  reservations         StockReservation[]
+  purchaseRequisitions PurchaseRequisition[]
+
+  @@index([organizationId, status])
+  @@index([requestedById])
+  @@map("material_requests")
+}
+
+model MaterialRequestItem {
+  id                String @id @default(cuid())
+  materialRequestId String
+  itemId            String?
+  partNumber        String
+  componentName     String
+  requestedQty      Float
+  issuedQty         Float  @default(0)
+  pendingQty        Float
+  unit              String @default("Nos")
+
+  materialRequest MaterialRequest @relation(fields: [materialRequestId], references: [id], onDelete: Cascade)
+  item            Item?           @relation(fields: [itemId], references: [id])
+
+  @@map("material_request_items")
+}
+
+model MaterialIssue {
+  id                String   @id @default(cuid())
+  materialRequestId String
+  issuedById        String
+  issueNumber       String   @unique
+  issueDate         DateTime @default(now())
+  remarks           String?
+  documentUrl       String?
+  createdAt         DateTime @default(now())
+
+  materialRequest MaterialRequest     @relation(fields: [materialRequestId], references: [id])
+  issuedBy        User                @relation(fields: [issuedById], references: [id])
+  items           MaterialIssueItem[]
+
+  @@map("material_issues")
+}
+
+model MaterialIssueItem {
+  id              String  @id @default(cuid())
+  materialIssueId String
+  itemId          String
+  quantityIssued  Float
+  batchNumber     String?
+  remarks         String?
+
+  materialIssue MaterialIssue @relation(fields: [materialIssueId], references: [id], onDelete: Cascade)
+  item          Item          @relation(fields: [itemId], references: [id])
+
+  @@map("material_issue_items")
+}
+
+// ============================================================================
+// PURCHASE REQUISITIONS & PURCHASE ORDERS
+// ============================================================================
+
+model PurchaseRequisition {
+  id                String        @id @default(cuid())
+  organizationId    String
+  departmentId      String
+  requestedById     String
+  materialRequestId String?
+  preferredVendorId String?
+  prNumber          String        @unique
+  reason            String
+  priority          PriorityLevel @default(MEDIUM)
+  status            PrStatus      @default(PENDING_APPROVAL)
+  requiredDate      DateTime
+  estimatedTotal    Float         @default(0)
+  source            String        @default("MANUAL")
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  organization    Organization     @relation(fields: [organizationId], references: [id])
+  department      Department       @relation(fields: [departmentId], references: [id])
+  requestedBy     User             @relation(fields: [requestedById], references: [id])
+  materialRequest MaterialRequest? @relation(fields: [materialRequestId], references: [id])
+  preferredVendor Vendor?          @relation(fields: [preferredVendorId], references: [id])
+
+  items          PurchaseRequisitionItem[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([organizationId, status])
+  @@map("purchase_requisitions")
+}
+
+model PurchaseRequisitionItem {
+  id                    String  @id @default(cuid())
+  purchaseRequisitionId String
+  itemId                String?
+  partNumber            String
+  mpn                   String?
+  description           String
+  requiredQty           Float
+  availableQty          Float   @default(0)
+  unit                  String  @default("Nos")
+  estimatedUnitPrice    Float   @default(0)
+  element14Sku          String?
+  element14Stock        Int?
+  element14Price        Float?
+  element14ProductUrl   String?
+  element14SnapshotAt   DateTime?
+
+  purchaseRequisition PurchaseRequisition @relation(fields: [purchaseRequisitionId], references: [id], onDelete: Cascade)
+  item                  Item?               @relation(fields: [itemId], references: [id])
+
+  @@map("purchase_requisition_items")
+}
+
+model PurchaseOrder {
+  id                    String   @id @default(cuid())
+  organizationId        String
+  vendorId              String
+  createdById           String
+  purchaseRequisitionId String?
+  poNumber              String   @unique
+  revision              Int      @default(1)
+  poDate                DateTime @default(now())
+  expectedDeliveryDate  DateTime
+  billingAddress        String
+  shippingAddress       String
+  paymentTerms          String   @default("Net 30")
+  deliveryTerms         String   @default("DAP")
+  currency              String   @default("USD")
+  subtotal              Float    @default(0)
+  taxAmount             Float    @default(0)
+  discountAmount        Float    @default(0)
+  shippingCharges       Float    @default(0)
+  totalAmount           Float    @default(0)
+  termsAndConditions    String?
+  status                PoStatus @default(DRAFT)
+  acknowledgedAt        DateTime?
+  cancellationReason    String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  organization        Organization         @relation(fields: [organizationId], references: [id])
+  vendor              Vendor               @relation(fields: [vendorId], references: [id])
+  createdBy           User                 @relation(fields: [createdById], references: [id])
+  purchaseRequisition PurchaseRequisition? @relation(fields: [purchaseRequisitionId], references: [id])
+
+  items         PurchaseOrderItem[]
+  events        PurchaseOrderEvent[]
+  deliveryNotes DeliveryNote[]
+  grns          Grn[]
+  invoices      Invoice[]
+  quotations    Quotation[]
+
+  @@index([organizationId, status])
+  @@index([vendorId, status])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id              String  @id @default(cuid())
+  purchaseOrderId String
+  itemId          String?
+  partNumber      String
+  mpn             String?
+  manufacturer    String?
+  description     String
+  quantity        Float
+  receivedQty     Float   @default(0)
+  unit            String  @default("Nos")
+  unitPrice       Float
+  taxRate         Float   @default(0)
+  totalPrice      Float
+
+  purchaseOrder     PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  item              Item?              @relation(fields: [itemId], references: [id])
+  deliveryNoteItems DeliveryNoteItem[]
+  grnItems          GrnItem[]
+
+  @@map("purchase_order_items")
+}
+
+model PurchaseOrderEvent {
+  id              String   @id @default(cuid())
+  purchaseOrderId String
+  eventType       String
+  description     String
+  actorName       String
+  metadata        Json?
+  createdAt       DateTime @default(now())
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseOrderId, createdAt])
+  @@map("purchase_order_events")
+}
+
+// ============================================================================
+// DELIVERY NOTES, GRN, INVOICES & QUOTATIONS
+// ============================================================================
+
+model DeliveryNote {
+  id              String    @id @default(cuid())
+  purchaseOrderId String
+  vendorId        String
+  dnNumber        String    @unique
+  dispatchDate    DateTime  @default(now())
+  expectedArrival DateTime?
+  transporter     String?
+  trackingNumber  String?
+  supportingDocs  String[]  @default([])
+  notes           String?
+  createdAt       DateTime  @default(now())
+
+  purchaseOrder PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id])
+  vendor        Vendor             @relation(fields: [vendorId], references: [id])
+  items         DeliveryNoteItem[]
+  grns          Grn[]
+
+  @@index([purchaseOrderId])
+  @@map("delivery_notes")
+}
+
+model DeliveryNoteItem {
+  id                  String   @id @default(cuid())
+  deliveryNoteId      String
+  purchaseOrderItemId String?
+  itemId              String?
+  partNumber          String
+  dispatchedQty       Float
+  batchNumber         String?
+  serialNumbers       String[] @default([])
+
+  deliveryNote      DeliveryNote       @relation(fields: [deliveryNoteId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderItemId], references: [id])
+  item              Item?              @relation(fields: [itemId], references: [id])
+
+  @@map("delivery_note_items")
+}
+
+model Grn {
+  id              String    @id @default(cuid())
+  purchaseOrderId String
+  deliveryNoteId  String?
+  receivedById    String
+  warehouseId     String
+  grnNumber       String    @unique
+  receivedDate    DateTime  @default(now())
+  status          GrnStatus @default(COMPLETED)
+  inspectionNotes String?
+  attachments     String[]  @default([])
+  createdAt       DateTime  @default(now())
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  deliveryNote  DeliveryNote? @relation(fields: [deliveryNoteId], references: [id])
+  receivedBy    User          @relation(fields: [receivedById], references: [id])
+  items         GrnItem[]
+
+  @@index([purchaseOrderId])
+  @@map("grns")
+}
+
+model GrnItem {
+  id                  String  @id @default(cuid())
+  grnId               String
+  purchaseOrderItemId String?
+  itemId              String
+  receivedQty         Float
+  acceptedQty         Float
+  rejectedQty         Float   @default(0)
+  damagedQty          Float   @default(0)
+  shortageQty         Float   @default(0)
+  batchNumber         String  @default("DEFAULT")
+  serialNumbers       String[] @default([])
+  remarks             String?
+
+  grn               Grn                @relation(fields: [grnId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderItemId], references: [id])
+  item              Item               @relation(fields: [itemId], references: [id])
+
+  @@map("grn_items")
+}
+
+model Invoice {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  vendorId        String
+  invoiceNumber   String        @unique
+  invoiceDate     DateTime
+  dueDate         DateTime?
+  subtotal        Float
+  taxAmount       Float         @default(0)
+  totalAmount     Float
+  currency        String        @default("USD")
+  status          InvoiceStatus @default(SUBMITTED)
+  fileUrl         String?
+  verifiedBy      String?
+  verifiedAt      DateTime?
+  paymentRef      String?
+  paidAt          DateTime?
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  vendor        Vendor        @relation(fields: [vendorId], references: [id])
+
+  @@index([purchaseOrderId])
+  @@index([vendorId])
+  @@map("invoices")
+}
+
+model Quotation {
+  id              String          @id @default(cuid())
+  vendorId        String
+  purchaseOrderId String?
+  quotationNumber String          @unique
+  validUntil      DateTime
+  leadTimeDays    Int             @default(7)
+  totalAmount     Float
+  currency        String          @default("USD")
+  status          QuotationStatus @default(SUBMITTED)
+  fileUrl         String?
+  notes           String?
+  createdAt       DateTime        @default(now())
+
+  vendor        Vendor          @relation(fields: [vendorId], references: [id])
+  purchaseOrder PurchaseOrder?  @relation(fields: [purchaseOrderId], references: [id])
+  items         QuotationItem[]
+
+  @@map("quotations")
+}
+
+model QuotationItem {
+  id          String  @id @default(cuid())
+  quotationId String
+  itemId      String?
+  mpn         String
+  description String
+  quantity    Float
+  unitPrice   Float
+  totalPrice  Float
+
+  quotation Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  item      Item?     @relation(fields: [itemId], references: [id])
+
+  @@map("quotation_items")
+}
+
+// ============================================================================
+// NOTIFICATIONS, DOCUMENTS, OCR, AUDIT & EXTERNAL API LOGS
+// ============================================================================
+
+model Notification {
+  id        String               @id @default(cuid())
+  userId    String
+  eventType String
+  title     String
+  message   String
+  severity  NotificationSeverity @default(INFO)
+  entityUrl String?
+  dedupeKey String?
+  isRead    Boolean              @default(false)
+  createdAt DateTime             @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([dedupeKey])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id              String  @id @default(cuid())
+  userId          String  @unique
+  inAppEnabled    Boolean @default(true)
+  emailEnabled    Boolean @default(true)
+  whatsappEnabled Boolean @default(false)
+  lowStockAlerts  Boolean @default(true)
+  approvalAlerts  Boolean @default(true)
+  orderAlerts     Boolean @default(true)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model Document {
+  id           String   @id @default(cuid())
+  uploadedById String
+  entityType   String
+  entityId     String
+  docCategory  String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  storageUrl   String
+  createdAt    DateTime @default(now())
+
+  uploadedBy User @relation(fields: [uploadedById], references: [id])
+
+  @@index([entityType, entityId])
+  @@map("documents")
+}
+
+model OcrJob {
+  id               String       @id @default(cuid())
+  uploadedById     String
+  fileName         String
+  mimeType         String
+  detectedDocType  OcrDocType   @default(UNKNOWN)
+  status           OcrJobStatus @default(PENDING)
+  rawText          String?
+  extractedFields  Json?
+  confidenceScores Json?
+  confirmedData    Json?
+  confirmedAt      DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  uploadedBy User @relation(fields: [uploadedById], references: [id])
+
+  @@map("ocr_jobs")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  prevValue  Json?
+  newValue   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model ExternalApiLog {
+  id         String   @id @default(cuid())
+  provider   String
+  endpoint   String
+  method     String
+  statusCode Int
+  isSimulated Boolean @default(false)
+  requestMeta Json?
+  responseMeta Json?
+  durationMs Int
+  createdAt  DateTime @default(now())
+
+  @@index([provider, createdAt])
+  @@map("external_api_logs")
+}
+
+model ApprovalWorkflow {
+  id             String   @id @default(cuid())
+  organizationId String
+  departmentId   String?
+  entityType     String
+  minAmount      Float    @default(0)
+  maxAmount      Float?
+  approverRole   RoleType
+  stepOrder      Int      @default(1)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  department   Department?  @relation(fields: [departmentId], references: [id])
+
+  @@map("approval_workflows")
+}
+
+model IdempotencyKey {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  endpoint    String
+  statusCode  Int
+  response    Json
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+
+  @@map("idempotency_keys")
+}
+
+
+// ============================================================================
+// SALES, CRM, QUOTATIONS, ORDERS, DELIVERIES & GST INVOICING (INR)
+// ============================================================================
+
+model SalesExecutive {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String   @unique
+  employeeCode   String   @unique
+  region         String?
+  commissionRate Float    @default(2.0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization Organization    @relation(fields: [organizationId], references: [id])
+  user         User            @relation(fields: [userId], references: [id])
+  customers    Customer[]
+  quotations   SalesQuotation[]
+  orders       SalesOrder[]
+  targets      SalesTarget[]
+
+  @@map("sales_executives")
+}
+
+model SalesTarget {
+  id               String   @id @default(cuid())
+  salesExecutiveId String
+  periodLabel      String
+  targetAmount     Float
+  achievedAmount   Float    @default(0)
+  createdAt        DateTime @default(now())
+
+  salesExecutive SalesExecutive @relation(fields: [salesExecutiveId], references: [id], onDelete: Cascade)
+
+  @@map("sales_targets")
+}
+
+model Customer {
+  id               String         @id @default(cuid())
+  organizationId   String
+  salesExecutiveId String?
+  customerCode     String         @unique
+  companyName      String
+  contactPerson    String
+  email            String
+  phone            String
+  gstin            String?
+  pan              String?
+  billingAddress   String
+  shippingAddress  String
+  stateCode        String         @default("29")
+  category         String         @default("Enterprise")
+  status           CustomerStatus @default(ACTIVE)
+  paymentTerms     String         @default("Net 30")
+  creditLimit      Float          @default(500000)
+  notes            String?
+  documents        String[]       @default([])
+  deletedAt        DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  organization   Organization            @relation(fields: [organizationId], references: [id])
+  salesExecutive SalesExecutive?         @relation(fields: [salesExecutiveId], references: [id])
+  contacts       CustomerContact[]
+  addresses      CustomerAddress[]
+  quotations     SalesQuotation[]
+  orders         SalesOrder[]
+  deliveries     SalesDelivery[]
+  invoices       SalesInvoice[]
+  communications CustomerCommunication[]
+
+  @@index([organizationId, status])
+  @@map("customers")
+}
+
+model CustomerContact {
+  id          String   @id @default(cuid())
+  customerId  String
+  name        String
+  designation String?
+  email       String?
+  phone       String
+  isPrimary   Boolean  @default(false)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_contacts")
+}
+
+model CustomerAddress {
+  id         String  @id @default(cuid())
+  customerId String
+  label      String
+  address    String
+  city       String?
+  state      String?
+  stateCode  String  @default("29")
+  pincode    String?
+  isDefault  Boolean @default(false)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_addresses")
+}
+
+model CustomerCommunication {
+  id         String   @id @default(cuid())
+  customerId String
+  channel    String
+  subject    String
+  summary    String
+  loggedBy   String
+  createdAt  DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_communications")
+}
+
+model SalesQuotation {
+  id                 String               @id @default(cuid())
+  organizationId     String
+  customerId         String
+  salesExecutiveId   String?
+  quotationNumber    String               @unique
+  revision           Int                  @default(1)
+  quotationDate      DateTime             @default(now())
+  validityDate       DateTime
+  deliveryTerms      String               @default("Ex-Works Bengaluru")
+  paymentTerms       String               @default("50% Advance, 50% on Dispatch")
+  termsAndConditions String?
+  subtotal           Float                @default(0)
+  discountAmount     Float                @default(0)
+  gstAmount          Float                @default(0)
+  totalAmount        Float                @default(0)
+  currency           String               @default("INR")
+  status             SalesQuotationStatus @default(DRAFT)
+  approvedBy         String?
+  approvedAt         DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  organization   Organization         @relation(fields: [organizationId], references: [id])
+  customer       Customer             @relation(fields: [customerId], references: [id])
+  salesExecutive SalesExecutive?      @relation(fields: [salesExecutiveId], references: [id])
+  items          SalesQuotationItem[]
+  salesOrders    SalesOrder[]
+
+  @@index([organizationId, status])
+  @@map("sales_quotations")
+}
+
+model SalesQuotationItem {
+  id          String  @id @default(cuid())
+  quotationId String
+  itemId      String?
+  partNumber  String
+  description String
+  quantity    Float
+  unit        String  @default("Nos")
+  unitPrice   Float
+  discountPct Float   @default(0)
+  gstRate     Float   @default(18)
+  totalAmount Float
+
+  quotation SalesQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  item      Item?          @relation(fields: [itemId], references: [id])
+
+  @@map("sales_quotation_items")
+}
+
+model SalesOrder {
+  id                   String           @id @default(cuid())
+  organizationId       String
+  customerId           String
+  salesExecutiveId     String?
+  quotationId          String?
+  orderNumber          String           @unique
+  orderDate            DateTime         @default(now())
+  expectedDeliveryDate DateTime
+  billingAddress       String
+  shippingAddress      String
+  paymentTerms         String           @default("Net 30")
+  subtotal             Float            @default(0)
+  discountAmount       Float            @default(0)
+  gstAmount            Float            @default(0)
+  shippingCharges      Float            @default(0)
+  totalAmount          Float            @default(0)
+  currency             String           @default("INR")
+  status               SalesOrderStatus @default(DRAFT)
+  cancellationReason   String?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  organization   Organization      @relation(fields: [organizationId], references: [id])
+  customer       Customer          @relation(fields: [customerId], references: [id])
+  salesExecutive SalesExecutive?   @relation(fields: [salesExecutiveId], references: [id])
+  quotation      SalesQuotation?   @relation(fields: [quotationId], references: [id])
+  items          SalesOrderItem[]
+  events         SalesOrderEvent[]
+  deliveries     SalesDelivery[]
+  invoices       SalesInvoice[]
+
+  @@index([organizationId, status])
+  @@index([customerId])
+  @@map("sales_orders")
+}
+
+model SalesOrderItem {
+  id            String  @id @default(cuid())
+  salesOrderId  String
+  itemId        String?
+  partNumber    String
+  description   String
+  orderedQty    Float
+  reservedQty   Float   @default(0)
+  dispatchedQty Float   @default(0)
+  unit          String  @default("Nos")
+  unitPrice     Float
+  costPrice     Float   @default(0)
+  discountPct   Float   @default(0)
+  gstRate       Float   @default(18)
+  totalAmount   Float
+
+  salesOrder    SalesOrder          @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  item          Item?               @relation(fields: [itemId], references: [id])
+  deliveryItems SalesDeliveryItem[]
+
+  @@map("sales_order_items")
+}
+
+model SalesOrderEvent {
+  id           String   @id @default(cuid())
+  salesOrderId String
+  eventType    String
+  description  String
+  actorName    String
+  createdAt    DateTime @default(now())
+
+  salesOrder SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+
+  @@map("sales_order_events")
+}
+
+model SalesDelivery {
+  id               String    @id @default(cuid())
+  salesOrderId     String
+  customerId       String
+  challanNumber    String    @unique
+  dispatchDate     DateTime  @default(now())
+  transporter      String?
+  trackingNumber   String?
+  podUrl           String?
+  customerSignedBy String?
+  deliveredAt      DateTime?
+  notes            String?
+  createdAt        DateTime  @default(now())
+
+  salesOrder SalesOrder          @relation(fields: [salesOrderId], references: [id])
+  customer   Customer            @relation(fields: [customerId], references: [id])
+  items      SalesDeliveryItem[]
+
+  @@map("sales_deliveries")
+}
+
+model SalesDeliveryItem {
+  id               String  @id @default(cuid())
+  salesDeliveryId  String
+  salesOrderItemId String?
+  itemId           String?
+  partNumber       String
+  dispatchedQty    Float
+  batchNumber      String?
+
+  delivery       SalesDelivery   @relation(fields: [salesDeliveryId], references: [id], onDelete: Cascade)
+  salesOrderItem SalesOrderItem? @relation(fields: [salesOrderItemId], references: [id])
+  item           Item?           @relation(fields: [itemId], references: [id])
+
+  @@map("sales_delivery_items")
+}
+
+model SalesInvoice {
+  id             String             @id @default(cuid())
+  organizationId String
+  customerId     String
+  salesOrderId   String?
+  invoiceNumber  String             @unique
+  invoiceDate    DateTime           @default(now())
+  dueDate        DateTime
+  taxableValue   Float              @default(0)
+  cgstAmount     Float              @default(0)
+  sgstAmount     Float              @default(0)
+  igstAmount     Float              @default(0)
+  discountAmount Float              @default(0)
+  totalAmount    Float              @default(0)
+  paidAmount     Float              @default(0)
+  currency       String             @default("INR")
+  paymentStatus  SalesPaymentStatus @default(UNPAID)
+  isInterstate   Boolean            @default(false)
+  notes          String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id])
+  customer     Customer           @relation(fields: [customerId], references: [id])
+  salesOrder   SalesOrder?        @relation(fields: [salesOrderId], references: [id])
+  items        SalesInvoiceItem[]
+  payments     SalesPayment[]
+  creditNotes  CreditNote[]
+  debitNotes   DebitNote[]
+
+  @@index([organizationId, paymentStatus])
+  @@map("sales_invoices")
+}
+
+model SalesInvoiceItem {
+  id             String  @id @default(cuid())
+  salesInvoiceId String
+  itemId         String?
+  partNumber     String
+  description    String
+  hsnCode        String  @default("85423100")
+  quantity       Float
+  unitPrice      Float
+  discountPct    Float   @default(0)
+  taxableValue   Float
+  gstRate        Float   @default(18)
+  cgstAmount     Float   @default(0)
+  sgstAmount     Float   @default(0)
+  igstAmount     Float   @default(0)
+  totalAmount    Float
+
+  invoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id], onDelete: Cascade)
+  item    Item?        @relation(fields: [itemId], references: [id])
+
+  @@map("sales_invoice_items")
+}
+
+model SalesPayment {
+  id             String             @id @default(cuid())
+  salesInvoiceId String
+  receiptNumber  String             @unique
+  paymentDate    DateTime           @default(now())
+  amount         Float
+  paymentMethod  SalesPaymentMethod @default(NEFT)
+  transactionRef String?
+  notes          String?
+  recordedBy     String
+  createdAt      DateTime           @default(now())
+
+  invoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id])
+
+  @@map("sales_payments")
+}
+
+model CreditNote {
+  id             String   @id @default(cuid())
+  salesInvoiceId String
+  noteNumber     String   @unique
+  amount         Float
+  reason         String
+  issuedDate     DateTime @default(now())
+
+  invoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id])
+
+  @@map("credit_notes")
+}
+
+model DebitNote {
+  id             String   @id @default(cuid())
+  salesInvoiceId String
+  noteNumber     String   @unique
+  amount         Float
+  reason         String
+  issuedDate     DateTime @default(now())
+
+  invoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id])
+
+  @@map("debit_notes")
+}
+
+model SalesActivity {
+  id         String   @id @default(cuid())
+  userId     String?
+  entityType String
+  entityId   String
+  summary    String
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@map("sales_activities")
+}
