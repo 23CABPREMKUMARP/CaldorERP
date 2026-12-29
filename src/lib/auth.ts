@@ -24,6 +24,13 @@ export class AuthError extends Error {
   }
 }
 
+export class DatabaseUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DatabaseUnavailableError";
+  }
+}
+
 const DEV_ROLE_TO_CLERK_ID: Record<RoleType, string> = {
   SUPER_ADMIN: "dev_super_admin",
   ADMIN: "dev_admin",
@@ -99,58 +106,66 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
 
   if (!clerkUserId) return null;
 
-  let user = await prisma.user.findUnique({
-    where: { clerkUserId },
-    include: { role: true, department: true },
-  });
+  let user;
+  try {
+    user = await prisma.user.findUnique({
+      where: { clerkUserId },
+      include: { role: true, department: true },
+    });
 
-  // Auto-provision or link Clerk user on first authenticated visit
-  if (!user && isClerkConfigured()) {
-    const { currentUser } = await import("@clerk/nextjs/server");
-    const cu = await currentUser();
-    const email = cu?.emailAddresses?.[0]?.emailAddress;
-    if (email) {
-      const existingByEmail = await prisma.user.findUnique({
-        where: { email },
-        include: { role: true, department: true },
-      });
-
-      if (existingByEmail) {
-        user = await prisma.user.update({
-          where: { id: existingByEmail.id },
-          data: { clerkUserId, lastLoginAt: new Date() },
+    // Auto-provision or link Clerk user on first authenticated visit
+    if (!user && isClerkConfigured()) {
+      const { currentUser } = await import("@clerk/nextjs/server");
+      const cu = await currentUser();
+      const email = cu?.emailAddresses?.[0]?.emailAddress;
+      if (email) {
+        const existingByEmail = await prisma.user.findUnique({
+          where: { email },
           include: { role: true, department: true },
         });
-      } else {
-        const org = await prisma.organization.findFirst();
-        const isAdmin = isConfiguredAdminEmail(email);
-        const targetRole = await prisma.role.findUnique({
-          where: { name: isAdmin ? "SUPER_ADMIN" : "EMPLOYEE" },
-        });
 
-        if (org && targetRole) {
-          const fullName =
-            [cu.firstName, cu.lastName].filter(Boolean).join(" ") ||
-            email.split("@")[0];
-          const employeeId = await generateEmployeeId();
-
-          user = await prisma.user.create({
-            data: {
-              clerkUserId,
-              organizationId: org.id,
-              roleId: targetRole.id,
-              email,
-              fullName,
-              employeeId,
-              approvalStatus: isAdmin ? "APPROVED" : "PENDING",
-              isActive: true,
-              lastLoginAt: new Date(),
-            },
+        if (existingByEmail) {
+          user = await prisma.user.update({
+            where: { id: existingByEmail.id },
+            data: { clerkUserId, lastLoginAt: new Date() },
             include: { role: true, department: true },
           });
+        } else {
+          const org = await prisma.organization.findFirst();
+          const isAdmin = isConfiguredAdminEmail(email);
+          const targetRole = await prisma.role.findUnique({
+            where: { name: isAdmin ? "SUPER_ADMIN" : "EMPLOYEE" },
+          });
+
+          if (org && targetRole) {
+            const fullName =
+              [cu.firstName, cu.lastName].filter(Boolean).join(" ") ||
+              email.split("@")[0];
+            const employeeId = await generateEmployeeId();
+
+            user = await prisma.user.create({
+              data: {
+                clerkUserId,
+                organizationId: org.id,
+                roleId: targetRole.id,
+                email,
+                fullName,
+                employeeId,
+                approvalStatus: isAdmin ? "APPROVED" : "PENDING",
+                isActive: true,
+                lastLoginAt: new Date(),
+              },
+              include: { role: true, department: true },
+            });
+          }
         }
       }
     }
+  } catch (err) {
+    console.error("[getCurrentUser DB Error]", err);
+    throw new DatabaseUnavailableError(
+      err instanceof Error ? err.message : "Database unavailable"
+    );
   }
 
   // Suspended / deleted users cannot access the ERP

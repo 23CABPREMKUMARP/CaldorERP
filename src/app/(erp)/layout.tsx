@@ -1,12 +1,20 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser, isClerkConfigured } from "@/lib/auth";
+import { DatabaseUnavailableError, getCurrentUser, isClerkConfigured } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ErpShell } from "@/components/layout/ErpShell";
 
 export const dynamic = "force-dynamic";
 
 export default async function ErpLayout({ children }: { children: React.ReactNode }) {
-  const user = await getCurrentUser();
+  let user;
+  try {
+    user = await getCurrentUser();
+  } catch (err) {
+    if (err instanceof DatabaseUnavailableError) {
+      redirect("/setup-required");
+    }
+    throw err;
+  }
   if (!user) {
     redirect("/sign-in");
   }
