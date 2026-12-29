@@ -16,6 +16,7 @@ const isPublicClerkRoute = createRouteMatcher([
   "/api/webhooks/clerk(.*)",
   "/api/cron/(.*)",
   "/api/docs(.*)",
+  "/api/health(.*)",
 ]);
 
 const clerkHandler = clerkMiddleware(async (auth, req) => {
@@ -33,6 +34,7 @@ const PUBLIC_PATHS = [
   "/api/webhooks/clerk",
   "/api/cron/",
   "/api/docs",
+  "/api/health",
 ];
 
 export async function proxy(request: NextRequest, event: NextFetchEvent) {
