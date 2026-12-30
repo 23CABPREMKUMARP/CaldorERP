@@ -34,7 +34,6 @@ import { RoleType } from "@prisma/client";
 import { UserButton, SignOutButton } from "@clerk/nextjs";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { LanguageSelector } from "@/components/providers/LanguageProvider";
 import { toast } from "sonner";
 
 export interface ShellUser {
@@ -337,8 +336,6 @@ export function ErpShell({
                 </span>
               )}
             </Link>
-
-            <LanguageSelector className="hidden sm:inline-flex" />
 
             <button
               onClick={toggleTheme}

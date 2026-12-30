@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { LanguageSelector } from "@/components/providers/LanguageProvider";
 
 export function DevSignInForm() {
   const router = useRouter();
@@ -43,15 +42,12 @@ export function DevSignInForm() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-white p-4">
       <div className="w-full max-w-md rounded-xl border border-[#E2E8F0] bg-white p-8 shadow-sm">
-        <div className="mb-6 flex items-start justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#123E3C] text-white font-bold">CE</div>
-            <div>
-              <h1 className="text-xl font-semibold text-[#111827]">Sign in to Caldor ERP</h1>
-              <p className="text-xs text-[#64748B]">BOM, Inventory, Procurement & Sales Platform</p>
-            </div>
+        <div className="mb-6 flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#123E3C] text-white font-bold">CE</div>
+          <div>
+            <h1 className="text-xl font-semibold text-[#111827]">Sign in to Caldor ERP</h1>
+            <p className="text-xs text-[#64748B]">BOM, Inventory, Procurement & Sales Platform</p>
           </div>
-          <LanguageSelector />
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
