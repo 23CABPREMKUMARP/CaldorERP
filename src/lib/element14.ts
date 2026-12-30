@@ -244,3 +244,31 @@ export async function searchElement14Products(
     products,
   };
 }
+
+
+export interface Element14OrderConfigStatus {
+  orderApiConfigured: boolean;
+  catalogApiConfigured: boolean;
+  storeId: string;
+  orderHistoryPortalUrl: string;
+  supportedOrderApiCapabilities: string[];
+  trackingNote: string;
+}
+
+export function getElement14OrderConfigStatus(): Element14OrderConfigStatus {
+  const storeId = process.env.ELEMENT14_STORE_ID || "in.element14.com";
+  return {
+    orderApiConfigured: Boolean(process.env.ELEMENT14_ORDER_API_KEY?.trim()),
+    catalogApiConfigured: Boolean(process.env.ELEMENT14_API_KEY?.trim()),
+    storeId,
+    orderHistoryPortalUrl: `https://${storeId}/webapp/wcs/stores/servlet/OrderStatusView`,
+    supportedOrderApiCapabilities: [
+      "JWT Authentication (Trade Account)",
+      "Cart Management (Add / Update / View / Clear)",
+      "Shipping Address & Method Retrieval",
+      "Order Review & Order Submit",
+    ],
+    trackingNote:
+      "Per Element14 Partner API documentation, the Order API covers Cart, Checkout, and Order Submit; live carrier tracking is provided through the Element14 Order History portal or EDI feeds, paired here with Caldor ERP PO-to-DeliveryNote-to-GRN tracking.",
+  };
+}
