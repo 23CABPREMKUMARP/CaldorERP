@@ -94,12 +94,14 @@ const ALL_ROLES: { value: RoleType; label: string }[] = [
 export function ErpShell({
   user,
   unreadCount,
+  pendingRdCount = 0,
   devBypass,
   clerkEnabled = false,
   children,
 }: {
   user: ShellUser;
   unreadCount: number;
+  pendingRdCount?: number;
   devBypass: boolean;
   clerkEnabled?: boolean;
   children: React.ReactNode;
@@ -220,6 +222,11 @@ export function ErpShell({
                   <Icon className="h-4 w-4 shrink-0" />
                   {item.label}
                 </span>
+                {item.href === "/material-requests" && pendingRdCount > 0 && (
+                  <span className="rounded-full bg-[#DC2626] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    {pendingRdCount}
+                  </span>
+                )}
                 {item.href === "/notifications" && unreadCount > 0 && (
                   <span className="rounded-full bg-[#123E3C] px-1.5 py-0.5 text-[10px] font-semibold text-white">
                     {unreadCount}

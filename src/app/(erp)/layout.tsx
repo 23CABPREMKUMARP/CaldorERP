@@ -23,9 +23,18 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
     redirect("/pending-approval");
   }
 
-  const unreadCount = await prisma.notification.count({
-    where: { userId: user.id, isRead: false },
-  });
+  const [unreadCount, pendingRdCount] = await Promise.all([
+    prisma.notification.count({
+      where: { userId: user.id, isRead: false },
+    }),
+    prisma.materialRequest.count({
+      where: {
+        organizationId: user.organizationId,
+        ...(user.role === "RD_EMPLOYEE" ? { requestedById: user.id } : {}),
+        status: { in: ["SUBMITTED", "PENDING_APPROVAL", "APPROVED", "PARTIALLY_AVAILABLE", "READY_FOR_ISSUE"] },
+      },
+    }),
+  ]);
 
   const devBypass = process.env.DEV_AUTH_BYPASS === "true" && process.env.NODE_ENV !== "production";
 
@@ -39,6 +48,7 @@ export default async function ErpLayout({ children }: { children: React.ReactNod
         departmentName: user.departmentName,
       }}
       unreadCount={unreadCount}
+      pendingRdCount={pendingRdCount}
       devBypass={devBypass}
       clerkEnabled={isClerkConfigured()}
     >
