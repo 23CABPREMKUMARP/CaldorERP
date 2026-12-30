@@ -8,22 +8,22 @@ import { generateDocNumber } from "@/lib/utils";
 import { recordAuditLog } from "@/lib/audit";
 
 const createMrSchema = z.object({
-  projectName: z.string().min(2),
-  purpose: z.string().min(3),
-  bomId: z.string().optional(),
+  projectName: z.string().trim().min(1, "Project name is required"),
+  purpose: z.string().trim().min(1, "Purpose is required"),
+  bomId: z.string().optional().nullable(),
   priority: z.nativeEnum(PriorityLevel).default("MEDIUM"),
-  requiredDate: z.string().min(1),
+  requiredDate: z.string().min(1, "Required date is required"),
   items: z
     .array(
       z.object({
-        itemId: z.string().optional(),
-        partNumber: z.string().min(1),
-        componentName: z.string().min(1),
-        requestedQty: z.number().positive(),
+        itemId: z.string().optional().nullable(),
+        partNumber: z.string().trim().min(1, "Part number is required"),
+        componentName: z.string().trim().min(1, "Component name is required"),
+        requestedQty: z.coerce.number().positive("Quantity must be greater than 0"),
         unit: z.string().default("Nos"),
       })
     )
-    .min(1),
+    .min(1, "At least one component is required"),
 });
 
 export async function GET() {

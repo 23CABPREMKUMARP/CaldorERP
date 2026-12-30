@@ -84,14 +84,24 @@ export function MaterialRequestsClient({ userRole = "SUPER_ADMIN" }: { userRole?
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (rows.length === 0) {
+      toast.error("Please add at least one component");
+      return;
+    }
     const res = await fetch("/api/material-requests", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...form, items: rows }),
+      body: JSON.stringify({
+        ...form,
+        items: rows.map((r) => ({ ...r, requestedQty: Number(r.requestedQty) || 1 })),
+      }),
     });
     const d = await res.json();
     if (!res.ok) {
-      toast.error(d.error || "Failed to submit request");
+      const fieldMsg = d.details?.fieldErrors
+        ? Object.values(d.details.fieldErrors).flat().join(", ")
+        : "";
+      toast.error(fieldMsg || d.error || "Failed to submit request");
       return;
     }
     toast.success(`Material request ${d.request.requestNumber} submitted`);
