@@ -195,8 +195,9 @@ export function AdminClient() {
   );
 
   const getEmployeeStatus = (u: AdminUser) => {
-    if (!u.isActive) return "SUSPENDED";
+    if (u.approvalStatus === "REJECTED") return "REJECTED";
     if (u.approvalStatus === "PENDING" || u.role.name === "EMPLOYEE") return "PENDING";
+    if (!u.isActive) return "SUSPENDED";
     return "ACTIVE";
   };
 

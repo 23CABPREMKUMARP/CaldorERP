@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { RoleType, UserApprovalStatus } from "@prisma/client";
 import { z } from "zod";
-import { requireRole, ROLE_PERMISSIONS, generateEmployeeId } from "@/lib/auth";
+import { requireRole, ROLE_PERMISSIONS, generateEmployeeId, isClerkConfigured, isConfiguredAdminEmail } from "@/lib/auth";
 import { handleApiError, parseBody } from "@/lib/api-utils";
 import { prisma } from "@/lib/prisma";
 import { recordAuditLog } from "@/lib/audit";
@@ -26,6 +26,46 @@ const inviteUserSchema = z.object({
 export async function GET() {
   try {
     const user = await requireRole(["SUPER_ADMIN"]);
+
+    // Sync any newly registered Clerk users that haven't hit a server page yet
+    if (isClerkConfigured()) {
+      try {
+        const { clerkClient } = await import("@clerk/nextjs/server");
+        const client = await clerkClient();
+        const clerkList = await client.users.getUserList({ limit: 50 });
+        const empRole = await prisma.role.findUnique({ where: { name: "EMPLOYEE" } });
+        const adminRole = await prisma.role.findUnique({ where: { name: "SUPER_ADMIN" } });
+
+        for (const cu of clerkList.data) {
+          const email = cu.emailAddresses?.[0]?.emailAddress;
+          if (!email) continue;
+          const existing = await prisma.user.findFirst({
+            where: { OR: [{ clerkUserId: cu.id }, { email }] },
+          });
+          if (!existing && empRole && adminRole) {
+            const isAdmin = isConfiguredAdminEmail(email);
+            const employeeId = await generateEmployeeId();
+            const fullName =
+              [cu.firstName, cu.lastName].filter(Boolean).join(" ") || email.split("@")[0];
+            await prisma.user.create({
+              data: {
+                clerkUserId: cu.id,
+                organizationId: user.organizationId,
+                roleId: isAdmin ? adminRole.id : empRole.id,
+                email,
+                fullName,
+                phone: cu.phoneNumbers?.[0]?.phoneNumber ?? null,
+                employeeId,
+                approvalStatus: isAdmin ? "APPROVED" : "PENDING",
+                isActive: true,
+              },
+            });
+          }
+        }
+      } catch (syncErr) {
+        console.error("[Clerk Sync Warning]", syncErr);
+      }
+    }
     const [users, departments, roles, apiLogs, auditLogs] = await Promise.all([
       prisma.user.findMany({
         where: { organizationId: user.organizationId, deletedAt: null },
