@@ -12,9 +12,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PdfPreviewModal, usePdfPreview } from "@/components/ui/pdf-preview-modal";
 
 const REPORT_TYPES = [
-  { id: "sales_revenue", label: "Sales Revenue & Order Fulfilment (INR)" },
+  { id: "sales_revenue", label: "Sales Revenue & Customer-wise Sales (INR)" },
+  { id: "daily_sales", label: "Daily Sales Report (INR)" },
+  { id: "monthly_sales", label: "Monthly Sales Report (INR)" },
+  { id: "annual_sales", label: "Annual Sales Report (INR)" },
+  { id: "product_sales", label: "Product-wise Sales Report (INR)" },
+  { id: "executive_performance", label: "Sales Executive Performance (INR)" },
+  { id: "order_fulfilment", label: "Sales Order Fulfilment Report" },
+  { id: "sales_profitability", label: "Sales Profitability Report (INR)" },
   { id: "gst_summary", label: "Sales GST Summary (CGST/SGST/IGST)" },
   { id: "outstanding_payments", label: "Outstanding Customer Payments (INR)" },
+  { id: "overdue_invoices", label: "Overdue Invoice Report (INR)" },
   { id: "inventory_valuation", label: "Inventory Valuation Report (INR)" },
   { id: "low_stock", label: "Low & Out-of-Stock Report" },
   { id: "purchase_history", label: "Purchase Order History (INR)" },

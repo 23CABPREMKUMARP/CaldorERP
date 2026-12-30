@@ -39,18 +39,24 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ type, rows });
     }
 
-    if (type === "gst_summary" || type === "outstanding_payments") {
+    if (type === "gst_summary" || type === "outstanding_payments" || type === "overdue_invoices") {
+      const now = new Date();
       const invoices = await prisma.salesInvoice.findMany({
         where: { organizationId: user.organizationId },
         include: { customer: { select: { companyName: true, gstin: true } } },
         orderBy: { invoiceDate: "desc" },
       });
       const rows = invoices
-        .filter((i) => (type === "outstanding_payments" ? i.paymentStatus !== "PAID" : true))
+        .filter((i) => {
+          if (type === "outstanding_payments") return i.paymentStatus !== "PAID";
+          if (type === "overdue_invoices") return i.paymentStatus !== "PAID" && i.dueDate < now;
+          return true;
+        })
         .map((i) => ({
           invoiceNumber: i.invoiceNumber,
           customer: i.customer.companyName,
           gstin: i.customer.gstin || "—",
+          dueDate: i.dueDate.toISOString().split("T")[0],
           taxableINR: i.taxableValue,
           cgstINR: i.cgstAmount,
           sgstINR: i.sgstAmount,
@@ -61,6 +67,90 @@ export async function GET(req: NextRequest) {
           status: i.paymentStatus,
         }));
       return NextResponse.json({ type, rows });
+    }
+
+    if (
+      ["daily_sales", "monthly_sales", "annual_sales", "product_sales", "executive_performance", "order_fulfilment", "sales_profitability"].includes(type)
+    ) {
+      const orders = await prisma.salesOrder.findMany({
+        where: { organizationId: user.organizationId, status: { not: "CANCELLED" } },
+        include: {
+          customer: { select: { companyName: true } },
+          salesExecutive: { include: { user: { select: { fullName: true } } } },
+          items: true,
+        },
+        orderBy: { orderDate: "desc" },
+      });
+
+      if (type === "daily_sales" || type === "monthly_sales" || type === "annual_sales") {
+        const grouped = new Map<string, { period: string; orders: number; totalINR: number }>();
+        for (const o of orders) {
+          const iso = o.orderDate.toISOString();
+          const key =
+            type === "daily_sales" ? iso.slice(0, 10) : type === "monthly_sales" ? iso.slice(0, 7) : iso.slice(0, 4);
+          const cur = grouped.get(key) ?? { period: key, orders: 0, totalINR: 0 };
+          cur.orders += 1;
+          cur.totalINR = Number((cur.totalINR + o.totalAmount).toFixed(2));
+          grouped.set(key, cur);
+        }
+        return NextResponse.json({ type, rows: Array.from(grouped.values()) });
+      }
+
+      if (type === "product_sales") {
+        const prodMap = new Map<string, { partNumber: string; qtySold: number; revenueINR: number }>();
+        for (const o of orders) {
+          for (const it of o.items) {
+            const cur = prodMap.get(it.partNumber) ?? { partNumber: it.partNumber, qtySold: 0, revenueINR: 0 };
+            cur.qtySold += it.orderedQty;
+            cur.revenueINR = Number((cur.revenueINR + it.totalAmount).toFixed(2));
+            prodMap.set(it.partNumber, cur);
+          }
+        }
+        return NextResponse.json({ type, rows: Array.from(prodMap.values()) });
+      }
+
+      if (type === "executive_performance") {
+        const execMap = new Map<string, { executive: string; orders: number; revenueINR: number }>();
+        for (const o of orders) {
+          const name = o.salesExecutive?.user.fullName || "Direct Sales";
+          const cur = execMap.get(name) ?? { executive: name, orders: 0, revenueINR: 0 };
+          cur.orders += 1;
+          cur.revenueINR = Number((cur.revenueINR + o.totalAmount).toFixed(2));
+          execMap.set(name, cur);
+        }
+        return NextResponse.json({ type, rows: Array.from(execMap.values()) });
+      }
+
+      if (type === "order_fulfilment") {
+        const rows = orders.map((o) => {
+          const ordered = o.items.reduce((s, i) => s + i.orderedQty, 0);
+          const dispatched = o.items.reduce((s, i) => s + i.dispatchedQty, 0);
+          return {
+            orderNumber: o.orderNumber,
+            customer: o.customer.companyName,
+            status: o.status,
+            orderedQty: ordered,
+            dispatchedQty: dispatched,
+            fulfilmentPct: ordered > 0 ? `${Math.round((dispatched / ordered) * 100)}%` : "0%",
+          };
+        });
+        return NextResponse.json({ type, rows });
+      }
+
+      if (type === "sales_profitability") {
+        const rows = orders.map((o) => {
+          const cost = o.items.reduce((s, i) => s + i.orderedQty * i.costPrice, 0);
+          const margin = Number((o.subtotal - cost).toFixed(2));
+          return {
+            orderNumber: o.orderNumber,
+            customer: o.customer.companyName,
+            subtotalINR: o.subtotal,
+            estCostINR: Number(cost.toFixed(2)),
+            grossMarginINR: margin,
+          };
+        });
+        return NextResponse.json({ type, rows });
+      }
     }
 
     if (type === "inventory_valuation" || type === "low_stock") {
