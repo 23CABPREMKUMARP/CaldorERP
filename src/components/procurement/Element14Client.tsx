@@ -1,19 +1,30 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { Search, ExternalLink, ShoppingCart, Cpu, AlertCircle, Truck, Link2 } from "lucide-react";
+import {
+  Search,
+  ExternalLink,
+  ShoppingCart,
+  Cpu,
+  AlertCircle,
+  Truck,
+  RefreshCw,
+  Download,
+} from "lucide-react";
+import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge, getStatusVariant } from "@/components/ui/badge";
 import { Input, Select } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 
 interface Element14Item {
   sku: string;
   mpn: string;
   manufacturer: string;
+  category: string;
   description: string;
   stock: number;
   unitPrice: number;
@@ -24,91 +35,119 @@ interface Element14Item {
   productUrl: string;
   internalItemId: string | null;
   internalStock: number;
-  isSimulated: boolean;
 }
 
-interface Element14OrderConfig {
-  orderApiConfigured: boolean;
-  catalogApiConfigured: boolean;
-  storeId: string;
-  orderHistoryPortalUrl: string;
-  trackingNote: string;
-}
-
-interface Element14OrderRow {
-  id: string;
-  poNumber: string;
-  poDate: string;
-  expectedDeliveryDate: string;
-  status: string;
-  totalAmount: number;
+interface Element14OrderLine {
+  orderId: string;
+  orderDate: string | null;
+  sku: string;
+  mpn: string | null;
+  productName: string;
+  productCategory: string;
+  orderedQty: number;
+  shippedQty: number | null;
+  backorderedQty: number | null;
+  unitPrice: number;
+  totalPrice: number;
   currency: string;
-  deliveryNotes: { dnNumber: string; transporter: string | null; trackingNumber: string | null }[];
-  events: { eventType: string; description: string; metadata?: { element14OrderRef?: string } | null }[];
+  orderStatus: string;
+  shipmentStatus: string;
+  trackingNumber: string | null;
+  expectedDeliveryDate: string | null;
 }
+
+interface OrdersApiResponse {
+  state: "OK" | "CREDENTIALS_MISSING" | "AUTH_ERROR" | "API_UNAVAILABLE" | "ENDPOINT_UNSUPPORTED";
+  message: string;
+  storeId: string;
+  orderApiConfigured: boolean;
+  jwtConfigured: boolean;
+  catalogApiConfigured: boolean;
+  historicalOrdersEndpointAvailable: boolean;
+  orderHistoryPortalUrl: string;
+  syncedAt: string;
+  orders: Element14OrderLine[];
+}
+
+const ORDER_STATUS_CATEGORIES = [
+  "All Orders",
+  "Processing",
+  "Confirmed",
+  "Dispatched",
+  "Shipped",
+  "Delivered",
+  "Partially Shipped",
+  "Backordered",
+  "Cancelled",
+  "Failed",
+];
 
 export function Element14Client() {
-  const [tab, setTab] = useState<"search" | "orders">("search");
+  const [tab, setTab] = useState<"orders" | "search">("orders");
   const [query, setQuery] = useState("STM32F407VGT6");
   const [searchType, setSearchType] = useState<"any" | "manuPartNum" | "id">("manuPartNum");
   const [loading, setLoading] = useState(false);
-  const [isSimulated, setIsSimulated] = useState(false);
-  const [fetchedAt, setFetchedAt] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [results, setResults] = useState<Element14Item[]>([]);
   const [orderQty, setOrderQty] = useState<Record<string, number>>({});
 
-  const [orderConfig, setOrderConfig] = useState<Element14OrderConfig | null>(null);
-  const [e14Orders, setE14Orders] = useState<Element14OrderRow[]>([]);
-  const [refInput, setRefInput] = useState<Record<string, string>>({});
+  const [ordersData, setOrdersData] = useState<OrdersApiResponse | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("All Orders");
+  const [categoryFilter, setCategoryFilter] = useState("ALL");
 
-  const loadOrders = useCallback(async () => {
-    const res = await fetch("/api/integrations/element14/orders");
-    if (res.ok) {
-      const d = await res.json();
-      setOrderConfig(d.config);
-      setE14Orders(d.orders ?? []);
+  const syncOrders = useCallback(async () => {
+    setSyncing(true);
+    try {
+      const res = await fetch("/api/integrations/element14/orders");
+      if (res.ok) {
+        setOrdersData(await res.json());
+      } else {
+        setOrdersData({
+          state: "API_UNAVAILABLE",
+          message: "Unable to retrieve live Element14 data. Please try again.",
+          storeId: "in.element14.com",
+          orderApiConfigured: false,
+          jwtConfigured: false,
+          catalogApiConfigured: false,
+          historicalOrdersEndpointAvailable: false,
+          orderHistoryPortalUrl: "https://in.element14.com/webapp/wcs/stores/servlet/OrderStatusView",
+          syncedAt: new Date().toISOString(),
+          orders: [],
+        });
+      }
+    } finally {
+      setSyncing(false);
     }
   }, []);
 
   useEffect(() => {
-    if (tab === "orders") {
-      loadOrders();
-    }
-  }, [tab, loadOrders]);
-
-  const linkOrderRef = async (poId: string) => {
-    const ref = refInput[poId]?.trim();
-    if (!ref) return;
-    const res = await fetch("/api/integrations/element14/orders", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ purchaseOrderId: poId, element14OrderRef: ref }),
-    });
-    if (!res.ok) {
-      toast.error("Failed to link Element14 order reference");
-      return;
-    }
-    toast.success(`Linked Element14 Order Ref ${ref}`);
-    setRefInput({ ...refInput, [poId]: "" });
-    loadOrders();
-  };
+    syncOrders();
+    const timer = setInterval(syncOrders, 5 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, [syncOrders]);
 
   const handleSearch = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!query.trim()) return;
     setLoading(true);
+    setSearchError(null);
     try {
       const res = await fetch(
         `/api/integrations/element14/search?q=${encodeURIComponent(query)}&type=${searchType}`
       );
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.error || "Element14 search failed");
+        setSearchError(data.error || "Unable to retrieve live Element14 data. Please try again.");
+        setResults([]);
+        return;
+      }
+      if (data.credentialsMissing) {
+        setSearchError(data.error || "Connect your Element14 account.");
+        setResults([]);
         return;
       }
       setResults(data.products ?? []);
-      setIsSimulated(Boolean(data.isSimulated));
-      setFetchedAt(data.fetchedAt);
     } finally {
       setLoading(false);
     }
@@ -148,128 +187,204 @@ export function Element14Client() {
     toast.success(`Created Purchase Requisition ${d.requisition.prNumber} (awaiting approval)`);
   };
 
+  const liveOrders = ordersData?.orders ?? [];
+  const dynamicCategories = Array.from(new Set(liveOrders.map((o) => o.productCategory)));
+
+  const filteredOrders = liveOrders.filter((o) => {
+    const matchStatus =
+      statusFilter === "All Orders" ||
+      o.orderStatus.toLowerCase() === statusFilter.toLowerCase();
+    const matchCat = categoryFilter === "ALL" || o.productCategory === categoryFilter;
+    return matchStatus && matchCat;
+  });
+
+  const kpis = {
+    totalOrders: new Set(liveOrders.map((o) => o.orderId)).size,
+    totalItems: liveOrders.reduce((s, o) => s + o.orderedQty, 0),
+    totalValue: liveOrders.reduce((s, o) => s + o.totalPrice, 0),
+    processing: liveOrders.filter((o) => o.orderStatus.toLowerCase() === "processing").length,
+    shipped: liveOrders.filter((o) => o.orderStatus.toLowerCase() === "shipped").length,
+    delivered: liveOrders.filter((o) => o.orderStatus.toLowerCase() === "delivered").length,
+    backordered: liveOrders.filter((o) => (o.backorderedQty ?? 0) > 0).length,
+    cancelled: liveOrders.filter((o) => o.orderStatus.toLowerCase() === "cancelled").length,
+  };
+
+  const exportOrders = () => {
+    const ws = XLSX.utils.json_to_sheet(filteredOrders);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Element14Orders");
+    XLSX.writeFile(wb, "element14-live-orders.xlsx");
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold text-[#111827] dark:text-white flex items-center gap-2">
-            <Cpu className="h-5 w-5 text-[#123E3C]" /> Element14 / Farnell Component Sourcing
+            <Cpu className="h-5 w-5 text-[#123E3C]" /> Element14 India Live Integration
           </h1>
           <p className="text-sm text-[#64748B]">
-            Search live supplier catalog, compare internal warehouse stock vs Element14 availability, and initiate PRs.
+            Live Element14 Order API & Product Search (`api.element14.com` · Store: {ordersData?.storeId || "in.element14.com"}).
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant={tab === "search" ? "default" : "secondary"}
-            onClick={() => setTab("search")}
-          >
-            <Search className="h-3.5 w-3.5" /> Catalog Search
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant={tab === "orders" ? "default" : "secondary"} onClick={() => setTab("orders")}>
+            <Truck className="h-3.5 w-3.5" /> Element14 Orders
           </Button>
-          <Button
-            size="sm"
-            variant={tab === "orders" ? "default" : "secondary"}
-            onClick={() => setTab("orders")}
-          >
-            <Truck className="h-3.5 w-3.5" /> Order API & Tracking
+          <Button size="sm" variant={tab === "search" ? "default" : "secondary"} onClick={() => setTab("search")}>
+            <Search className="h-3.5 w-3.5" /> Product Search
           </Button>
-          {fetchedAt && tab === "search" && (
-            <Badge variant={isSimulated ? "warning" : "success"}>
-              {isSimulated ? "Simulated Dev Adapter" : "Live Element14 API"}
-            </Badge>
-          )}
         </div>
       </div>
 
       {tab === "orders" ? (
-        <div className="space-y-4">
+        <div className="space-y-5">
+          {/* Sync Bar */}
           <Card>
-            <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <CardTitle>Element14 Order API & Tracking Status</CardTitle>
-                <CardDescription>{orderConfig?.trackingNote}</CardDescription>
+                <CardTitle>Element14 Account Connection</CardTitle>
+                <CardDescription>
+                  Last Sync: {ordersData?.syncedAt ? new Date(ordersData.syncedAt).toLocaleString() : "—"} · External Element14 records only (separate from internal ERP POs)
+                </CardDescription>
               </div>
-              <div className="flex items-center gap-2">
-                <Badge variant={orderConfig?.orderApiConfigured ? "success" : "warning"}>
-                  Order API Key: {orderConfig?.orderApiConfigured ? "Configured (Server-side)" : "Not Configured"}
-                </Badge>
-                {orderConfig && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" onClick={syncOrders} disabled={syncing}>
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} /> Refresh
+                </Button>
+                <Button size="sm" variant="outline" onClick={exportOrders} disabled={filteredOrders.length === 0}>
+                  <Download className="h-3.5 w-3.5" /> Export Excel
+                </Button>
+                {ordersData && (
                   <a
-                    href={orderConfig.orderHistoryPortalUrl}
+                    href={ordersData.orderHistoryPortalUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#123E3C] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0C2A28]"
                   >
-                    Element14 Order Portal <ExternalLink className="h-3.5 w-3.5" />
+                    Element14 Order History Portal <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
               </div>
             </CardHeader>
           </Card>
 
+          {/* 8 Dynamic KPI Cards (computed strictly from live API records) */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { label: "Total Orders", value: kpis.totalOrders, filter: "All Orders" },
+              { label: "Total Ordered Items", value: kpis.totalItems, filter: "All Orders" },
+              { label: "Total Purchase Value", value: formatCurrency(kpis.totalValue, "INR"), filter: "All Orders" },
+              { label: "Processing Orders", value: kpis.processing, filter: "Processing" },
+              { label: "Shipped Orders", value: kpis.shipped, filter: "Shipped" },
+              { label: "Delivered Orders", value: kpis.delivered, filter: "Delivered" },
+              { label: "Backordered Items", value: kpis.backordered, filter: "Backordered" },
+              { label: "Cancelled Orders", value: kpis.cancelled, filter: "Cancelled" },
+            ].map((c) => (
+              <button
+                key={c.label}
+                onClick={() => setStatusFilter(c.filter)}
+                className="rounded-xl border border-[#E2E8F0] bg-white p-4 text-left hover:border-[#123E3C] transition-colors cursor-pointer"
+              >
+                <p className="text-xs text-[#64748B]">{c.label}</p>
+                <p className="mt-1 text-xl font-bold text-[#111827]">{c.value}</p>
+              </button>
+            ))}
+          </div>
+
+          {/* Status & Category Filters */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1.5">
+              {ORDER_STATUS_CATEGORIES.map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setStatusFilter(st)}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                    statusFilter === st
+                      ? "border-[#123E3C] bg-[#123E3C] text-white"
+                      : "border-[#E2E8F0] bg-white text-[#64748B]"
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+            {dynamicCategories.length > 0 && (
+              <Select className="w-52" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+                <option value="ALL">All Categories</option>
+                {dynamicCategories.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </Select>
+            )}
+          </div>
+
+          {/* Honest Status / Error Banner */}
+          {ordersData && ordersData.state !== "OK" && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+              <div>
+                <p className="font-semibold">{ordersData.state.replace(/_/g, " ")}</p>
+                <p className="mt-0.5">{ordersData.message}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Live Element14 Orders Table */}
           <Card>
-            <CardHeader>
-              <CardTitle>Element14 Purchase Orders & Shipment Tracking ({e14Orders.length})</CardTitle>
-            </CardHeader>
             <CardContent className="p-0">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>PO Number</TableHead>
-                    <TableHead>PO Date</TableHead>
-                    <TableHead>Expected Delivery</TableHead>
+                    <TableHead>Order ID / Date</TableHead>
+                    <TableHead>SKU / MPN</TableHead>
+                    <TableHead>Product & Category</TableHead>
+                    <TableHead>Ordered / Shipped / Backorder</TableHead>
                     <TableHead>Total</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Carrier / Tracking</TableHead>
-                    <TableHead className="text-right">Link Element14 Order Ref</TableHead>
+                    <TableHead>Order & Shipment Status</TableHead>
+                    <TableHead>Tracking / Delivery</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {e14Orders.length === 0 ? (
+                  {filteredOrders.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="text-center py-8 text-[#64748B]">
-                        No Element14 purchase orders found.
+                      <TableCell colSpan={7} className="text-center py-10 text-sm text-[#64748B]">
+                        {ordersData?.state === "CREDENTIALS_MISSING"
+                          ? "Connect your Element14 account."
+                          : ordersData?.state === "OK"
+                          ? "No orders found in your Element14 account."
+                          : ordersData?.message || "No Element14 order records available."}
                       </TableCell>
                     </TableRow>
                   ) : (
-                    e14Orders.map((po) => {
-                      const dn = po.deliveryNotes[0];
-                      const linkedEvent = po.events.find((e) => e.eventType === "ELEMENT14_ORDER_REF");
-                      const refCode = linkedEvent?.metadata?.element14OrderRef;
-                      return (
-                        <TableRow key={po.id}>
-                          <TableCell className="font-semibold">
-                            {po.poNumber}
-                            {refCode && (
-                              <div className="text-xs font-mono text-[#123E3C]">E14 Ref: {refCode}</div>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-xs">{formatDate(po.poDate)}</TableCell>
-                          <TableCell className="text-xs">{formatDate(po.expectedDeliveryDate)}</TableCell>
-                          <TableCell className="font-semibold">{formatCurrency(po.totalAmount, po.currency)}</TableCell>
-                          <TableCell>
-                            <Badge variant={getStatusVariant(po.status)}>{po.status.replace(/_/g, " ")}</Badge>
-                          </TableCell>
-                          <TableCell className="text-xs">
-                            {dn ? `${dn.transporter || "Carrier"}: ${dn.trackingNumber || dn.dnNumber}` : "Awaiting dispatch"}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <Input
-                                className="h-8 w-32 text-xs"
-                                placeholder="E14 Order #"
-                                value={refInput[po.id] ?? ""}
-                                onChange={(e) => setRefInput({ ...refInput, [po.id]: e.target.value })}
-                              />
-                              <Button size="sm" variant="outline" onClick={() => linkOrderRef(po.id)}>
-                                <Link2 className="h-3.5 w-3.5" /> Link
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
+                    filteredOrders.map((o, idx) => (
+                      <TableRow key={`${o.orderId}-${o.sku}-${idx}`}>
+                        <TableCell>
+                          <div className="font-semibold">{o.orderId}</div>
+                          <div className="text-xs text-[#64748B]">{o.orderDate || "—"}</div>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs">
+                          <div>{o.sku}</div>
+                          <div className="text-[#64748B]">{o.mpn || "—"}</div>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div className="font-medium">{o.productName}</div>
+                          <div className="text-[#64748B]">{o.productCategory}</div>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          Ord: {o.orderedQty} · Ship: {o.shippedQty ?? "—"} · BO: {o.backorderedQty ?? "—"}
+                        </TableCell>
+                        <TableCell className="font-semibold">{formatCurrency(o.totalPrice, o.currency)}</TableCell>
+                        <TableCell className="space-y-1">
+                          <Badge variant={getStatusVariant(o.orderStatus)}>{o.orderStatus}</Badge>
+                          <div className="text-[11px] text-[#64748B]">{o.shipmentStatus}</div>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div>{o.trackingNumber || "—"}</div>
+                          <div className="text-[#64748B]">{o.expectedDeliveryDate || "—"}</div>
+                        </TableCell>
+                      </TableRow>
+                    ))
                   )}
                 </TableBody>
               </Table>
@@ -278,124 +393,109 @@ export function Element14Client() {
         </div>
       ) : (
         <>
+          <Card>
+            <CardHeader>
+              <CardTitle>Live Element14 Product Search</CardTitle>
+              <CardDescription>
+                Queries https://api.element14.com/catalog/products using ELEMENT14_API_KEY (never simulated).
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSearch} className="flex flex-col gap-3 sm:flex-row">
+                <Select
+                  className="sm:w-52"
+                  value={searchType}
+                  onChange={(e) => setSearchType(e.target.value as "any" | "manuPartNum" | "id")}
+                >
+                  <option value="manuPartNum">Manufacturer Part No (MPN)</option>
+                  <option value="id">Element14 SKU</option>
+                  <option value="any">Keyword Search</option>
+                </Select>
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+                  <Input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="e.g. STM32F407VGT6, LM2596S-5.0/NOPB..."
+                    className="pl-9"
+                  />
+                </div>
+                <Button type="submit" disabled={loading}>
+                  {loading ? "Searching..." : "Search Element14"}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Component Search</CardTitle>
-          <CardDescription>
-            Supplier stock is strictly separated from physical internal inventory. Explicit PR/PO approval is required before ordering.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSearch} className="flex flex-col gap-3 sm:flex-row">
-            <Select
-              className="sm:w-52"
-              value={searchType}
-              onChange={(e) => setSearchType(e.target.value as "any" | "manuPartNum" | "id")}
-            >
-              <option value="manuPartNum">Manufacturer Part No (MPN)</option>
-              <option value="id">Element14 SKU</option>
-              <option value="any">Keyword Search</option>
-            </Select>
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="e.g. STM32F407VGT6, LM2596S-5.0/NOPB, 2064363..."
-                className="pl-9"
-              />
+          {searchError && (
+            <div className="flex items-center gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+              <span>{searchError}</span>
             </div>
-            <Button type="submit" disabled={loading}>
-              {loading ? "Searching..." : "Search Element14"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+          )}
 
-      {isSimulated && results.length > 0 && (
-        <div className="flex items-center gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-          <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
-          <span>
-            <strong>Simulated Mode Active:</strong> Configure <code className="font-mono">ELEMENT14_API_KEY</code> in{" "}
-            <code className="font-mono">.env</code> to query <code className="font-mono">api.element14.com/catalog/products</code> live.
-          </span>
-        </div>
-      )}
-
-      {results.length > 0 && (
-        <Card>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>MPN / SKU</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead>Internal Stock</TableHead>
-                  <TableHead>Element14 Stock</TableHead>
-                  <TableHead>Unit Price</TableHead>
-                  <TableHead>MOQ / Lead</TableHead>
-                  <TableHead className="text-right">Initiate PR</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {results.map((p) => (
-                  <TableRow key={p.sku}>
-                    <TableCell>
-                      <div className="font-mono text-xs font-semibold">{p.mpn}</div>
-                      <div className="text-xs text-[#64748B]">
-                        SKU: {p.sku} · {p.manufacturer}
-                      </div>
-                    </TableCell>
-                    <TableCell className="max-w-xs text-xs">{p.description}</TableCell>
-                    <TableCell>
-                      <Badge variant={p.internalStock > 0 ? "teal" : "error"}>
-                        {p.internalStock} internal
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={p.stock > 0 ? "success" : "warning"}>
-                        {p.stock.toLocaleString()} supplier
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-semibold">
-                      {formatCurrency(p.unitPrice, p.currency)}
-                    </TableCell>
-                    <TableCell className="text-xs text-[#64748B]">
-                      MOQ {p.moq} · {p.leadTimeDays}d
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="inline-flex items-center gap-2">
-                        <Input
-                          type="number"
-                          min={p.moq}
-                          className="h-8 w-20"
-                          value={orderQty[p.sku] ?? Math.max(p.moq, 10)}
-                          onChange={(e) =>
-                            setOrderQty({ ...orderQty, [p.sku]: Number(e.target.value) })
-                          }
-                        />
-                        <Button size="sm" onClick={() => addToPr(p)}>
-                          <ShoppingCart className="h-3.5 w-3.5" /> Add to PR
-                        </Button>
-                        <a
-                          href={p.productUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-md border border-[#E2E8F0] p-1.5 text-[#64748B] hover:text-[#123E3C]"
-                          title="Open on Element14"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
+          {results.length > 0 && (
+            <Card>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>MPN / SKU</TableHead>
+                      <TableHead>Category & Description</TableHead>
+                      <TableHead>Internal Stock</TableHead>
+                      <TableHead>Element14 Stock</TableHead>
+                      <TableHead>Unit Price</TableHead>
+                      <TableHead className="text-right">Initiate PR</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {results.map((p) => (
+                      <TableRow key={p.sku}>
+                        <TableCell>
+                          <div className="font-mono text-xs font-semibold">{p.mpn}</div>
+                          <div className="text-xs text-[#64748B]">SKU: {p.sku} · {p.manufacturer}</div>
+                        </TableCell>
+                        <TableCell className="max-w-xs text-xs">
+                          <div className="font-medium">{p.description}</div>
+                          <div className="text-[#64748B]">{p.category}</div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={p.internalStock > 0 ? "teal" : "error"}>{p.internalStock} internal</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={p.stock > 0 ? "success" : "warning"}>{p.stock.toLocaleString()} supplier</Badge>
+                        </TableCell>
+                        <TableCell className="font-semibold">{formatCurrency(p.unitPrice, p.currency)}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <Input
+                              type="number"
+                              min={p.moq}
+                              className="h-8 w-20"
+                              value={orderQty[p.sku] ?? Math.max(p.moq, 10)}
+                              onChange={(e) => setOrderQty({ ...orderQty, [p.sku]: Number(e.target.value) })}
+                            />
+                            <Button size="sm" onClick={() => addToPr(p)}>
+                              <ShoppingCart className="h-3.5 w-3.5" /> Add to PR
+                            </Button>
+                            <a
+                              href={p.productUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="rounded-md border border-[#E2E8F0] p-1.5 text-[#64748B] hover:text-[#123E3C]"
+                              title="Open on Element14"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
         </>
       )}
     </div>
