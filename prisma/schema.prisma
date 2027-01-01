@@ -160,8 +160,11 @@ enum PrStatus {
 
 enum PoStatus {
   DRAFT
+  PENDING_REVIEW
   PENDING_APPROVAL
   APPROVED
+  REJECTED
+  ISSUED
   SENT_TO_VENDOR
   ACKNOWLEDGED
   PROCESSING
@@ -228,14 +231,20 @@ enum OcrJobStatus {
 // ============================================================================
 
 model Organization {
-  id        String   @id @default(cuid())
-  name      String
-  code      String   @unique
-  gstin     String?
-  address   String?
-  currency  String   @default("INR")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id             String   @id @default(cuid())
+  name           String
+  legalName      String   @default("Caldor Health Technologies Private Limited")
+  code           String   @unique
+  gstin          String?  @default("33AAKCC7369P1ZW")
+  address        String?  @default("No 12 Rose Garden, Thondamuthur Main Road, Kurumbapalayam, Vedapatti Post, Coimbatore – 641007.")
+  stateCode      String   @default("33")
+  poPrefix       String   @default("CHTPL-PO")
+  contactPerson  String   @default("Mr. Thilak Chakaravarthi.")
+  contactMobile  String   @default("+91-8778135520")
+  contactEmail   String   @default("chakaravarthi@caldorhealthtech.com")
+  currency       String   @default("INR")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   departments          Department[]
   users                User[]
@@ -246,6 +255,7 @@ model Organization {
   materialRequests     MaterialRequest[]
   purchaseRequisitions PurchaseRequisition[]
   purchaseOrders       PurchaseOrder[]
+  poNumberSequences    PoNumberSequence[]
   approvalWorkflows    ApprovalWorkflow[]
   customers            Customer[]
   salesExecutives      SalesExecutive[]
@@ -818,32 +828,67 @@ model PurchaseRequisitionItem {
   @@map("purchase_requisition_items")
 }
 
+model PoNumberSequence {
+  id             String @id @default(cuid())
+  organizationId String
+  year           Int
+  lastNumber     Int    @default(0)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, year])
+  @@map("po_number_sequences")
+}
+
 model PurchaseOrder {
-  id                    String   @id @default(cuid())
-  organizationId        String
-  vendorId              String
-  createdById           String
-  purchaseRequisitionId String?
-  poNumber              String   @unique
-  revision              Int      @default(1)
-  poDate                DateTime @default(now())
-  expectedDeliveryDate  DateTime
-  billingAddress        String
-  shippingAddress       String
-  paymentTerms          String   @default("Net 30")
-  deliveryTerms         String   @default("DAP")
-  currency              String   @default("USD")
-  subtotal              Float    @default(0)
-  taxAmount             Float    @default(0)
-  discountAmount        Float    @default(0)
-  shippingCharges       Float    @default(0)
-  totalAmount           Float    @default(0)
-  termsAndConditions    String?
-  status                PoStatus @default(DRAFT)
-  acknowledgedAt        DateTime?
-  cancellationReason    String?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  id                     String   @id @default(cuid())
+  organizationId         String
+  vendorId               String
+  createdById            String
+  purchaseRequisitionId  String?
+  ocrJobId               String?
+  poNumber               String   @unique
+  revision               Int      @default(1)
+  poDate                 DateTime @default(now())
+  expectedDeliveryDate   DateTime
+  quotationRef           String?
+  supplierName           String?
+  supplierAddress        String?
+  supplierGstin          String?
+  supplierPhone          String?
+  supplierEmail          String?
+  supplierStateCode      String?
+  billingAddress         String
+  shippingAddress        String
+  paymentTerms           String   @default("Net 30")
+  deliveryTerms          String   @default("DAP")
+  currency               String   @default("INR")
+  taxTreatment           String   @default("IGST")
+  subtotal               Float    @default(0)
+  taxAmount              Float    @default(0)
+  cgstAmount             Float    @default(0)
+  sgstAmount             Float    @default(0)
+  igstAmount             Float    @default(0)
+  discountAmount         Float    @default(0)
+  shippingCharges        Float    @default(0)
+  totalAmount            Float    @default(0)
+  termsAndConditions     String?
+  quotationStrictTerms   String?
+  ncnrTerms              String?
+  leadTimeTerms          String?
+  availabilityTerms      String?
+  authorizedSignatory    String?
+  signatoryDesignation   String?
+  approvedById           String?
+  approvedAt             DateTime?
+  r2PdfKey               String?
+  r2ExcelKey             String?
+  r2SourceDocKey         String?
+  status                 PoStatus @default(DRAFT)
+  acknowledgedAt         DateTime?
+  cancellationReason     String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   organization        Organization         @relation(fields: [organizationId], references: [id])
   vendor              Vendor               @relation(fields: [vendorId], references: [id])
@@ -874,7 +919,9 @@ model PurchaseOrderItem {
   receivedQty     Float   @default(0)
   unit            String  @default("Nos")
   unitPrice       Float
+  discountPct     Float   @default(0)
   taxRate         Float   @default(0)
+  taxAmount       Float   @default(0)
   totalPrice      Float
 
   purchaseOrder     PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)

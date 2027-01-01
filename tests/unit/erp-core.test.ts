@@ -4,6 +4,7 @@ import { hasPermission, assertVendorScope, isConfiguredAdminEmail, AuthError, Au
 import { normalizeElement14Payload } from "@/lib/element14";
 import { extractStructuredFields } from "@/lib/ocr-parser";
 import { calculateIndianGst } from "@/lib/gst";
+import { calculatePoFinancials, validateCaldorPo } from "@/lib/caldor-po";
 
 describe("Inventory Calculation Invariants", () => {
   it("prevents stock from becoming negative", () => {
@@ -144,5 +145,39 @@ describe("OCR Document Classification & Extraction", () => {
     expect(res.fields.gstin).toBe("29AAACE4321D1Z2");
     expect(res.fields.totalAmount).toBe(582.55);
     expect(res.confidenceScores.poNumber).toBeGreaterThan(0.8);
+  });
+});
+
+describe("Caldor AI Purchase Order Financials & Validation", () => {
+  it("computes CGST+SGST for Tamil Nadu (33) suppliers and IGST for interstate suppliers", () => {
+    const items = [
+      { partName: "WE-74437349100", description: "Power Inductor 10uH", quantity: 100, unitPrice: 42.5, taxRate: 18 },
+    ];
+    const intra = calculatePoFinancials(items, 250, "33", "33AAKCC1234F1Z2");
+    expect(intra.taxTreatment).toBe("CGST_SGST");
+    expect(intra.taxableAmount).toBe(4250);
+    expect(intra.cgstAmount).toBe(382.5);
+    expect(intra.sgstAmount).toBe(382.5);
+    expect(intra.igstAmount).toBe(0);
+    expect(intra.grandTotal).toBe(5265);
+
+    const inter = calculatePoFinancials(items, 0, "33", "29AAACE4321D1Z2");
+    expect(inter.taxTreatment).toBe("IGST");
+    expect(inter.igstAmount).toBe(765);
+    expect(inter.cgstAmount).toBe(0);
+    expect(inter.grandTotal).toBe(5015);
+  });
+
+  it("flags missing GSTIN, quotation reference, and invalid line quantities", () => {
+    const warnings = validateCaldorPo({
+      supplierName: "Test Supplier",
+      supplierGstin: "",
+      quotationRef: "",
+      paymentTerms: "Net 30",
+      items: [{ partName: "PART-1", description: "Capacitor", quantity: 0, unitPrice: 10, taxRate: 18 }],
+    });
+    expect(warnings.some((w) => w.includes("GSTIN"))).toBe(true);
+    expect(warnings.some((w) => w.includes("Quotation"))).toBe(true);
+    expect(warnings.some((w) => w.includes("Quantity"))).toBe(true);
   });
 });
