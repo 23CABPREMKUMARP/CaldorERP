@@ -147,12 +147,14 @@ export async function POST(req: NextRequest) {
       let fileName = "pasted-quotation.txt";
       let mimeType = "text/plain";
       let rawText = rawTextInput || "";
+      let fileBuffer: Buffer | undefined;
       let r2SourceDocKey: string | null = null;
 
       if (file) {
         fileName = file.name;
         const extracted = await extractRawTextFromUpload(file);
         rawText = extracted.rawText;
+        fileBuffer = extracted.buffer;
         mimeType = extracted.mimeType;
 
         const b2Res = await uploadToB2({
@@ -163,14 +165,14 @@ export async function POST(req: NextRequest) {
         r2SourceDocKey = b2Res.key;
       }
 
-      if (!rawText.trim()) {
+      if (!rawText.trim() && !fileBuffer) {
         return NextResponse.json(
           { error: "No extractable text found in uploaded quotation." },
           { status: 400 }
         );
       }
 
-      const extractedData = await extractQuotationWithAi(rawText);
+      const extractedData = await extractQuotationWithAi(rawText, fileBuffer, mimeType);
 
       const job = await prisma.ocrJob.create({
         data: {

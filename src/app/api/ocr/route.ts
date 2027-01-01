@@ -4,6 +4,7 @@ import { requireAuth, requireRole } from "@/lib/auth";
 import { handleApiError, parseBody } from "@/lib/api-utils";
 import { prisma } from "@/lib/prisma";
 import { extractStructuredFields } from "@/lib/ocr-parser";
+import { extractRawTextFromUpload } from "@/lib/po-extractor";
 import { recordAuditLog } from "@/lib/audit";
 
 const confirmSchema = z.object({
@@ -53,16 +54,9 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: "File exceeds maximum upload size" }, { status: 400 });
         }
 
-        if (mimeType.startsWith("image/")) {
-          const { createWorker } = await import("tesseract.js");
-          const worker = await createWorker("eng");
-          const buffer = Buffer.from(await file.arrayBuffer());
-          const { data } = await worker.recognize(buffer);
-          rawText = data.text;
-          await worker.terminate();
-        } else {
-          rawText = await file.text();
-        }
+        const extracted = await extractRawTextFromUpload(file);
+        rawText = extracted.rawText;
+        mimeType = extracted.mimeType;
       } else if (textOverride) {
         rawText = textOverride;
       }

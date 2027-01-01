@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import mammoth from "mammoth";
 
 export interface ExtractedPoLineItem {
   partName: string;
@@ -37,6 +38,55 @@ function extractTextFromSpreadsheet(buffer: Buffer): string {
   return parts.join("\n");
 }
 
+async function extractTextWithGeminiVision(
+  buffer: Buffer,
+  mimeType: string
+): Promise<string | null> {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!geminiKey) return null;
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: "Extract ALL text verbatim from this document, preserving table rows with pipe | separators and keeping all numbers, part numbers, GSTINs, emails, addresses, and prices intact.",
+                },
+                {
+                  inline_data: {
+                    mime_type: mimeType,
+                    data: buffer.toString("base64"),
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0 },
+        }),
+      }
+    );
+
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    return json.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || null;
+  } catch (err) {
+    console.warn("[Gemini Vision OCR fallback]", err);
+    return null;
+  }
+}
+
+/**
+ * Extracts raw text accurately from PDF, Scanned PDF, Images (PNG/JPG/WEBP),
+ * Excel (.xlsx/.xls), CSV, Word (.docx), and plain text files.
+ */
 export async function extractRawTextFromUpload(file: File): Promise<{
   rawText: string;
   buffer: Buffer;
@@ -44,8 +94,15 @@ export async function extractRawTextFromUpload(file: File): Promise<{
 }> {
   const buffer = Buffer.from(await file.arrayBuffer());
   const nameLower = file.name.toLowerCase();
-  const mimeType = file.type || "application/octet-stream";
+  const mimeType =
+    file.type ||
+    (nameLower.endsWith(".pdf")
+      ? "application/pdf"
+      : nameLower.endsWith(".docx")
+      ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      : "application/octet-stream");
 
+  // 1. Excel / CSV
   if (nameLower.endsWith(".xlsx") || nameLower.endsWith(".xls") || nameLower.endsWith(".csv")) {
     return {
       rawText: extractTextFromSpreadsheet(buffer),
@@ -54,20 +111,57 @@ export async function extractRawTextFromUpload(file: File): Promise<{
     };
   }
 
-  if (nameLower.endsWith(".pdf") || mimeType === "application/pdf") {
+  // 2. Word (.docx)
+  if (nameLower.endsWith(".docx")) {
     try {
-      const pdfParseModule = await import("pdf-parse");
-      const pdfParse = (pdfParseModule as unknown as { default?: (b: Buffer) => Promise<{ text: string }> }).default ?? (pdfParseModule as unknown as (b: Buffer) => Promise<{ text: string }>);
-      const parsed = await pdfParse(buffer);
-      if (parsed?.text?.trim()) {
-        return { rawText: parsed.text, buffer, mimeType };
+      const res = await mammoth.extractRawText({ buffer });
+      if (res.value?.trim()) {
+        return { rawText: res.value, buffer, mimeType };
       }
     } catch (err) {
-      console.warn("[pdf-parse fallback]", err);
+      console.warn("[mammoth docx fallback]", err);
     }
   }
 
-  if (mimeType.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(nameLower)) {
+  // 3. PDF (text-based via pdf-parse, with Gemini Vision fallback for scanned PDFs)
+  if (nameLower.endsWith(".pdf") || mimeType === "application/pdf") {
+    let pdfText = "";
+    try {
+      const pdfParseModule = await import("pdf-parse");
+      const pdfParse =
+        (pdfParseModule as unknown as { default?: (b: Buffer) => Promise<{ text: string }> })
+          .default ??
+        (pdfParseModule as unknown as (b: Buffer) => Promise<{ text: string }>);
+      const parsed = await pdfParse(buffer);
+      pdfText = parsed?.text?.trim() || "";
+    } catch (err) {
+      console.warn("[pdf-parse fallback]", err);
+    }
+
+    if (pdfText.length >= 25) {
+      return { rawText: pdfText, buffer, mimeType };
+    }
+
+    // Scanned PDF: use Gemini multimodal OCR if available
+    const visionText = await extractTextWithGeminiVision(buffer, "application/pdf");
+    if (visionText) {
+      return { rawText: visionText, buffer, mimeType };
+    }
+    if (pdfText) {
+      return { rawText: pdfText, buffer, mimeType };
+    }
+  }
+
+  // 4. Images (Gemini Vision first if configured, else Tesseract.js)
+  if (mimeType.startsWith("image/") || /\.(png|jpe?g|webp|bmp|tiff?)$/i.test(nameLower)) {
+    const visionText = await extractTextWithGeminiVision(
+      buffer,
+      mimeType.startsWith("image/") ? mimeType : "image/png"
+    );
+    if (visionText) {
+      return { rawText: visionText, buffer, mimeType };
+    }
+
     const { createWorker } = await import("tesseract.js");
     const worker = await createWorker("eng");
     try {
@@ -89,7 +183,11 @@ export async function extractRawTextFromUpload(file: File): Promise<{
  * Uses Gemini AI when GEMINI_API_KEY is configured, otherwise deterministic regex/table parsing.
  * Never fabricates missing fields; leaves missing fields blank for human verification.
  */
-export async function extractQuotationWithAi(rawText: string): Promise<ExtractedQuotationData> {
+export async function extractQuotationWithAi(
+  rawText: string,
+  fileBuffer?: Buffer,
+  mimeType?: string
+): Promise<ExtractedQuotationData> {
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
 
   if (geminiKey) {
@@ -112,7 +210,21 @@ Return JSON with keys:
 }
 
 Document text:
-${rawText.slice(0, 12000)}`;
+${rawText.slice(0, 15000)}`;
+
+      const parts: Record<string, unknown>[] = [{ text: prompt }];
+      if (
+        fileBuffer &&
+        mimeType &&
+        (mimeType === "application/pdf" || mimeType.startsWith("image/"))
+      ) {
+        parts.push({
+          inline_data: {
+            mime_type: mimeType,
+            data: fileBuffer.toString("base64"),
+          },
+        });
+      }
 
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
@@ -120,7 +232,7 @@ ${rawText.slice(0, 12000)}`;
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
+            contents: [{ parts }],
             generationConfig: { responseMimeType: "application/json", temperature: 0.1 },
           }),
         }
@@ -195,7 +307,6 @@ ${rawText.slice(0, 12000)}`;
     : "";
   const supplierGstin = gstinMatch?.[1] || "";
 
-  // Parse CSV/table-like lines: part, description, qty, rate, tax
   const items: ExtractedPoLineItem[] = [];
   for (const line of rawText.split(/\r?\n/)) {
     const csvCols = line.split(/[,\t|]+/).map((c) => c.trim());

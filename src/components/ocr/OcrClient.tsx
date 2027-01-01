@@ -36,6 +36,7 @@ interface OcrJob {
   fileName: string;
   detectedDocType: string;
   status: string;
+  rawText?: string | null;
   extractedFields: Record<string, unknown>;
   confidenceScores: Record<string, number>;
   createdAt: string;
@@ -826,18 +827,18 @@ export function OcrClient() {
           <Card className="lg:col-span-1">
             <CardHeader>
               <CardTitle>Upload Document</CardTitle>
-              <CardDescription>Supports PNG/JPG (Tesseract OCR), CSV, TXT, or pasted text</CardDescription>
+              <CardDescription>Supports PDF, Scanned PDF, Images (PNG/JPG), Word (.docx), Excel/CSV, or text</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <form onSubmit={handleProcess} className="space-y-3">
                 <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-[#E2E8F0] p-5 text-center hover:border-[#123E3C]">
                   <Upload className="mb-2 h-6 w-6 text-[#123E3C]" />
                   <span className="text-xs font-medium text-[#111827] dark:text-slate-200">
-                    {file ? file.name : "Choose image or text document"}
+                    {file ? file.name : "Choose PDF, Word, Excel, Image, or text"}
                   </span>
                   <input
                     type="file"
-                    accept="image/*,.txt,.csv"
+                    accept=".pdf,.xlsx,.xls,.csv,.docx,.txt,image/*"
                     className="hidden"
                     onChange={(e) => setFile(e.target.files?.[0] || null)}
                   />
@@ -914,6 +915,17 @@ export function OcrClient() {
                       );
                     })}
                   </div>
+
+                  {activeJob.rawText && (
+                    <details className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs">
+                      <summary className="cursor-pointer font-semibold text-[#123E3C]">
+                        View Extracted Full Document Text ({activeJob.rawText.length} chars)
+                      </summary>
+                      <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-[#334155]">
+                        {activeJob.rawText}
+                      </pre>
+                    </details>
+                  )}
 
                   <div className="flex items-center justify-between border-t border-[#E2E8F0] pt-4">
                     <p className="text-xs text-[#64748B]">
