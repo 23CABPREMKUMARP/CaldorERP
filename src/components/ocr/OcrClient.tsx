@@ -124,7 +124,7 @@ export function OcrClient() {
   const [poOrders, setPoOrders] = useState<GeneratedPo[]>([]);
   const [vendors, setVendors] = useState<VendorOption[]>([]);
   const [company, setCompany] = useState<CaldorCompanyProfile>(DEFAULT_CALDOR_PROFILE);
-  const [r2Configured, setR2Configured] = useState(false);
+  const [b2Configured, setB2Configured] = useState(false);
   const [geminiConfigured, setGeminiConfigured] = useState(false);
 
   const [ocrJobId, setOcrJobId] = useState<string | undefined>(undefined);
@@ -180,7 +180,7 @@ export function OcrClient() {
         setCompany(d.company);
         setCompanyForm(d.company);
       }
-      setR2Configured(Boolean(d.r2Configured));
+      setB2Configured(Boolean(d.b2Configured));
       setGeminiConfigured(Boolean(d.geminiConfigured));
     }
   }, []);
@@ -504,8 +504,8 @@ export function OcrClient() {
             <Badge variant={geminiConfigured ? "success" : "warning"}>
               AI Extractor: {geminiConfigured ? "Gemini AI + Tesseract" : "Tesseract / Heuristic OCR"}
             </Badge>
-            <Badge variant={r2Configured ? "success" : "outline"}>
-              Cloudflare R2 Storage: {r2Configured ? "Connected" : "Optional (Set R2_* env vars)"}
+            <Badge variant={b2Configured ? "success" : "outline"}>
+              Backblaze B2 Storage: {b2Configured ? "Connected" : "Optional (Set B2_* env vars)"}
             </Badge>
             <Badge variant="teal">PO Sequence: {company.poPrefix}-{new Date().getFullYear()}-NNN</Badge>
           </div>
@@ -753,7 +753,7 @@ export function OcrClient() {
             <CardHeader>
               <CardTitle>3. Caldor Purchase Orders — Approval & Export ({poOrders.length})</CardTitle>
               <CardDescription>
-                Only authorized users can Approve/Issue POs. Approved/Issued POs are archived to Cloudflare R2 (when configured).
+                Only authorized users can Approve/Issue POs. Approved/Issued POs are archived to Backblaze B2 (when configured).
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0">

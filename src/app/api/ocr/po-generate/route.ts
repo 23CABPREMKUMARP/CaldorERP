@@ -14,7 +14,7 @@ import {
   generateNextPoNumber,
   validateCaldorPo,
 } from "@/lib/caldor-po";
-import { isR2Configured, uploadToR2 } from "@/lib/r2";
+import { isB2Configured, uploadToB2 } from "@/lib/b2";
 import { recordAuditLog } from "@/lib/audit";
 
 const createPoSchema = z.object({
@@ -119,7 +119,7 @@ export async function GET() {
       orders,
       vendors,
       company: org || DEFAULT_CALDOR_PROFILE,
-      r2Configured: isR2Configured(),
+      b2Configured: isB2Configured(),
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
     });
   } catch (err) {
@@ -155,12 +155,12 @@ export async function POST(req: NextRequest) {
         rawText = extracted.rawText;
         mimeType = extracted.mimeType;
 
-        const r2Res = await uploadToR2({
+        const b2Res = await uploadToB2({
           key: `quotations/${Date.now()}-${fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
           body: extracted.buffer,
           contentType: mimeType,
         });
-        r2SourceDocKey = r2Res.key;
+        r2SourceDocKey = b2Res.key;
       }
 
       if (!rawText.trim()) {
@@ -435,12 +435,12 @@ export async function PATCH(req: NextRequest) {
       const excelBuf = buildCaldorPoExcelBuffer(docData);
 
       const [pdfUp, xlUp] = await Promise.all([
-        uploadToR2({
+        uploadToB2({
           key: `purchase-orders/${po.poNumber}-Rev${nextRevision}.pdf`,
           body: pdfBuf,
           contentType: "application/pdf",
         }),
-        uploadToR2({
+        uploadToB2({
           key: `purchase-orders/${po.poNumber}-Rev${nextRevision}.xlsx`,
           body: excelBuf,
           contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
